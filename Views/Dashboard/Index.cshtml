@@ -1,0 +1,60 @@
+
+@model Wacloud.Models.ViewModels.DashboardViewModel
+
+@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<div class="container py-5">
+
+    <div class="d-flex justify-content-between align-items-center mb-5">
+        <div>
+            <h2>WACLOUD Support Portal</h2>
+            <p class="text-muted mb-0">Call Center & Support Ticket Management</p>
+        </div>
+
+        <form asp-controller="Account" asp-action="Logout" method="post">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline-danger">
+                Sign Out
+            </button>
+        </form>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-4">
+            <h3>@Model.WelcomeMessage</h3>
+
+            <p class="text-muted">@Model.Description</p>
+
+            <hr />
+
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <strong>Full Name</strong>
+                    <p>@Model.FullName</p>
+                </div>
+
+                <div class="col-md-6 mb-3">
+                    <strong>Email Address</strong>
+                    <p>@Model.Email</p>
+                </div>
+
+                <div class="col-md-6">
+                    <strong>Account Role</strong>
+                    <p>
+                        <span class="badge bg-primary">@Model.Role</span>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-4">
+        <h4>Dashboard Overview</h4>
+        <p class="text-muted">
+            Your role-specific support management workspace will appear here.
+        </p>
+    </div>
+
+</div>

@@ -56,12 +56,31 @@ builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/AccessDenied";
+
+    options.Cookie.Name = ".Wacloud.Auth.v2";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+    options.SlidingExpiration = false;
 });
 
 // Business services
 builder.Services.AddScoped<TicketNumberGenerator>();
 builder.Services.AddSingleton<SlaCalculator>();
+builder.Services.AddHostedService<SlaMonitoringService>();
+
+
 var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store, no-cache";
+    context.Response.Headers.Pragma = "no-cache";
+
+    await next();
+});
 
 // Seed development data.
 if (app.Environment.IsDevelopment())

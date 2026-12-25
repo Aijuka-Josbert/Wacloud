@@ -1,0 +1,136 @@
+@model List<Wacloud.Models.ViewModels.SupervisorTicketListItemViewModel>
+
+@{
+    ViewData["Title"] = "Supervisor Workspace";
+}
+
+<div class="container py-4">
+
+    <div class="mb-4">
+        <h2>Supervisor Workspace</h2>
+        <p class="text-muted">Monitor and manage support tickets.</p>
+    </div>
+
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-4">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6 class="text-muted">Total Tickets</h6>
+                    <h3>@Model.Count</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6 class="text-muted">Unassigned Tickets</h6>
+                    <h3>@Model.Count(t => t.AssignedAgentName == null)</h3>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <h6 class="text-muted">Overdue Tickets</h6>
+                    <h3>
+                        @Model.Count(t =>
+                            t.IsResponseOverdue || t.IsResolutionOverdue)
+                    </h3>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header">
+            <h5 class="mb-0">All Support Tickets</h5>
+        </div>
+
+        <div class="card-body table-responsive">
+
+            <table class="table table-hover align-middle">
+
+                <thead>
+                    <tr>
+                        <th>Ticket</th>
+                        <th>Customer</th>
+                        <th>Assigned Agent</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                        <th>SLA</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    @foreach (var ticket in Model)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@ticket.TicketNumber</strong>
+                                <div class="small text-muted">
+                                    @ticket.Subject
+                                </div>
+                            </td>
+
+                            <td>@ticket.CustomerName</td>
+
+                            <td>
+                                @(ticket.AssignedAgentName ?? "Unassigned")
+                            </td>
+
+                            <td>@ticket.Priority</td>
+
+                            <td>@ticket.Status</td>
+
+                            <td>
+                                @if (ticket.IsResponseOverdue)
+                                {
+                                    <span class="badge bg-danger">
+                                        Response overdue
+                                    </span>
+                                }
+
+                                @if (ticket.IsResolutionOverdue)
+                                {
+                                    <span class="badge bg-danger">
+                                        Resolution overdue
+                                    </span>
+                                }
+
+                                @if (!ticket.IsResponseOverdue &&
+                                     !ticket.IsResolutionOverdue)
+                                {
+                                    <span class="badge bg-success">
+                                        Within SLA
+                                    </span>
+                                }
+                            </td>
+                            <td>
+                                <a asp-action="Assign" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-primary">
+                                    Assign / Reassign
+                                </a>
+                            </td>
+                        </tr>
+                    }
+
+                </tbody>
+
+            </table>
+
+            @if (!Model.Any())
+            {
+                <p class="text-muted text-center mb-0">
+                    No support tickets found.
+                </p>
+            }
+
+        </div>
+    </div>
+
+</div>

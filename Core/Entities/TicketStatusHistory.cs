@@ -1,3 +1,4 @@
+
 using Wacloud.Core.Enums;
 
 namespace Wacloud.Core.Entities;

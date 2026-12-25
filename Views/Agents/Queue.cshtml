@@ -1,0 +1,70 @@
+@model IEnumerable<Wacloud.Models.ViewModels.AgentTicketQueueItemViewModel>
+
+@{
+    ViewData["Title"] = "Unassigned Ticket Queue";
+}
+@if (TempData["SuccessMessage"] is string success)
+{
+    <div class="alert alert-success">@success</div>
+}
+
+@if (TempData["ErrorMessage"] is string error)
+{
+    <div class="alert alert-warning">@error</div>
+}
+
+<div class="container py-4">
+    <div class="mb-4">
+        <h2>Unassigned Ticket Queue</h2>
+        <p class="text-muted">
+            Open tickets waiting for an available support agent.
+        </p>
+    </div>
+
+    @if (!Model.Any())
+    {
+        <div class="alert alert-info">
+            There are currently no unassigned tickets.
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Ticket</th>
+                            <th>Subject</th>
+                            <th>Category</th>
+                            <th>Priority</th>
+                            <th>Created</th>]
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ticket in Model)
+                        {
+                            <tr>
+                                <td><strong>@ticket.TicketNumber</strong></td>
+                                <td>@ticket.Subject</td>
+                                <td>@ticket.Category</td>
+                                <td>@ticket.Priority</td>
+                                <td>@ticket.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")</td>
+                                <td>
+                                    <form asp-action="Claim" method="post">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@ticket.Id" />
+                                        <button type="submit" class="btn btn-primary btn-sm">
+                                            Claim Ticket
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>

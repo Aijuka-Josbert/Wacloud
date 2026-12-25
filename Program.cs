@@ -6,6 +6,7 @@ using Wacloud.Core.Enums;
 using Wacloud.Data;
 using Wacloud.Data.Seed;
 using Wacloud.Filters;
+using Wacloud.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -57,6 +58,9 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.AccessDeniedPath = "/Account/AccessDenied";
 });
 
+// Business services
+builder.Services.AddScoped<TicketNumberGenerator>();
+builder.Services.AddSingleton<SlaCalculator>();
 var app = builder.Build();
 
 // Seed development data.

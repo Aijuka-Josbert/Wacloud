@@ -1,0 +1,91 @@
+
+@model IEnumerable<Wacloud.Models.ViewModels.CustomerTicketListItemViewModel>
+
+@{
+    ViewData["Title"] = "My Support Tickets";
+}
+
+<div class="container py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-1">My Support Tickets</h2>
+            <p class="text-muted mb-0">
+                Track the progress of your support requests.
+            </p>
+        </div>
+
+        <a asp-action="Create" class="btn btn-primary">
+            + Create Ticket
+        </a>
+    </div>
+
+    @if (TempData["SuccessMessage"] is string successMessage)
+    {
+        <div class="alert alert-success alert-dismissible fade show">
+            @successMessage
+            <button type="button"
+                    class="btn-close"
+                    data-bs-dismiss="alert">
+            </button>
+        </div>
+    }
+
+    @if (!Model.Any())
+    {
+        <div class="card shadow-sm">
+            <div class="card-body text-center py-5">
+                <h5>No support tickets yet</h5>
+                <p class="text-muted">
+                    You haven't submitted any support requests.
+                </p>
+
+                <a asp-action="Create" class="btn btn-primary">
+                    Create Your First Ticket
+                </a>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Ticket Number</th>
+                            <th>Subject</th>
+                            <th>Category</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                            <th>Date Created</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        @foreach (var ticket in Model)
+                        {
+                            <tr>
+                                <td>
+                                    <strong>@ticket.TicketNumber</strong>
+                                </td>
+                                <td>@ticket.Subject</td>
+                                <td>@ticket.Category</td>
+                                <td>@ticket.Priority</td>
+                                <td>
+                                    <span class="badge bg-secondary">
+                                        @ticket.Status
+                                    </span>
+                                </td>
+                                <td>
+                                    @ticket.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+</div>

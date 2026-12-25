@@ -1,6 +1,8 @@
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Wacloud.Core.Entities;
+using Wacloud.Core.Enums;
 using Wacloud.Data;
 using Wacloud.Data.Seed;
 using Wacloud.Filters;
@@ -25,6 +27,30 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
+// Authorization policies
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("CustomerOnly", policy =>
+        policy.RequireRole(UserRole.Customer.ToString()));
+
+    options.AddPolicy("AgentOnly", policy =>
+        policy.RequireRole(UserRole.Agent.ToString()));
+
+    options.AddPolicy("AgentOrSupervisor", policy =>
+        policy.RequireRole(
+            UserRole.Agent.ToString(),
+            UserRole.Supervisor.ToString()));
+
+    options.AddPolicy("SupervisorOrAdmin", policy =>
+        policy.RequireRole(
+            UserRole.Supervisor.ToString(),
+            UserRole.Admin.ToString()));
+
+    options.AddPolicy("AdminOnly", policy =>
+        policy.RequireRole(UserRole.Admin.ToString()));
+});
+
+// Authentication cookie
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";

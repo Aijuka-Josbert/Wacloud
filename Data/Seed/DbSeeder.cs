@@ -65,6 +65,11 @@ public static class DbSeeder
         "agent2@wacloud.local",
         UserRole.Agent.ToString(),
         "WacloudAgent2@2026"),
+new(
+    "WACLOUD Supervisor",
+    "supervisor@wacloud.local",
+    UserRole.Supervisor.ToString(),
+    "WacloudSupervisor@2026"),
 
     new(
         "Customer One",

@@ -9,5 +9,7 @@ public class AgentTicketQueueItemViewModel
     public string Subject { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
     public TicketPriority Priority { get; set; }
+    public TicketStatus Status { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 }

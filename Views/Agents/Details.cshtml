@@ -1,0 +1,322 @@
+@model Wacloud.Models.ViewModels.AgentTicketDetailsViewModel
+
+@{
+    ViewData["Title"] = "Ticket Details";
+}
+
+<div class="container py-4">
+
+    @if (TempData["SuccessMessage"] is string success)
+    {
+        <div class="alert alert-success">@success</div>
+    }
+
+    @if (TempData["ErrorMessage"] is string error)
+    {
+        <div class="alert alert-warning">@error</div>
+    }
+
+    <!-- PAGE HEADER -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>Ticket Details</h2>
+            <p class="text-muted mb-0">@Model.TicketNumber</p>
+        </div>
+
+        <a asp-action="MyTickets" class="btn btn-outline-secondary">
+            Back to My Tickets
+        </a>
+    </div>
+
+    <div class="row g-4">
+
+        <div class="col-lg-8">
+
+            <!-- TICKET INFORMATION -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-body p-4">
+
+                    <div class="d-flex justify-content-between mb-3">
+                        <h4>@Model.Subject</h4>
+                        <span class="badge bg-primary">@Model.Status</span>
+                    </div>
+
+                    <p class="text-muted">
+                        @Model.Category |
+                        @Model.Priority Priority
+                    </p>
+
+                    <hr />
+
+                    <h6>Issue Description</h6>
+                    <p style="white-space: pre-wrap">@Model.Description</p>
+
+                </div>
+            </div>
+
+            <!-- UPDATE TICKET STATUS -->
+            @if (Model.Status == Wacloud.Core.Enums.TicketStatus.InProgress ||
+                 Model.Status == Wacloud.Core.Enums.TicketStatus.Pending)
+            {
+                <div class="card shadow-sm mb-4">
+                    <div class="card-body p-4">
+
+                        <h5 class="mb-3">Update Ticket Status</h5>
+
+                        <form asp-action="UpdateStatus" method="post">
+
+                            @Html.AntiForgeryToken()
+
+                            <input type="hidden" name="TicketId" value="@Model.Id" />
+
+                            <div class="mb-3">
+                                <label class="form-label">New Status</label>
+
+                                <select name="NewStatus" class="form-select" required>
+                                    @if (Model.Status == Wacloud.Core.Enums.TicketStatus.InProgress)
+                                    {
+                                        <option value="3">Pending</option>
+                                        <option value="4">Resolved</option>
+                                    }
+                                    else
+                                    {
+                                        <option value="2">InProgress</option>
+                                        <option value="4">Resolved</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Reason for status change</label>
+
+                                <textarea name="Reason" class="form-control" rows="3" minlength="5" maxlength="500" required
+                                          placeholder="Explain why the status is changing..."></textarea>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary">
+                                Update Status
+                            </button>
+
+                        </form>
+                    </div>
+                </div>
+            }
+
+            <!-- LOG CUSTOMER INTERACTION -->
+            @if (Model.Status != Wacloud.Core.Enums.TicketStatus.Closed)
+            {
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header">
+                        <h5 class="mb-0">Log Customer Interaction</h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <form asp-controller="Agents" asp-action="LogInteraction" method="post">
+
+                            @Html.AntiForgeryToken()
+
+                            <input type="hidden" name="TicketId" value="@Model.Id" />
+
+                            <div class="mb-3">
+                                <label class="form-label">Communication Channel</label>
+
+                                <select name="Channel" class="form-select" required>
+                                    <option value="">Select channel</option>
+                                    <option value="Phone">Phone</option>
+                                    <option value="Email">Email</option>
+                                    <option value="Chat">Chat</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Interaction Notes</label>
+
+                                <textarea name="Notes" class="form-control" rows="3" minlength="5" maxlength="2000" required
+                                          placeholder="What did the customer report or discuss?"></textarea>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Outcome</label>
+
+                                <input type="text" name="Outcome" class="form-control" minlength="2" maxlength="500"
+                                       required placeholder="What was the outcome?" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Duration (minutes)</label>
+
+                                <input type="number" name="DurationMinutes" class="form-control" min="0" max="1440"
+                                       placeholder="Optional" />
+                            </div>
+
+                            <button type="submit" class="btn btn-primary">
+                                Save Interaction
+                            </button>
+
+                        </form>
+                    </div>
+                </div>
+            }
+
+            <!-- INTERACTION HISTORY -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">Interaction History</h5>
+                </div>
+
+                <div class="card-body">
+
+                    @if (Model.Interactions.Any())
+                    {
+                        @foreach (var interaction in Model.Interactions)
+                        {
+                            <div class="border-bottom pb-3 mb-3">
+
+                                <div class="d-flex justify-content-between">
+                                    <strong>@interaction.Channel</strong>
+
+                                    <small class="text-muted">
+                                        @interaction.CreatedAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                                    </small>
+                                </div>
+
+                                <p class="mb-1">@interaction.Notes</p>
+
+                                <p class="mb-1">
+                                    <strong>Outcome:</strong> @interaction.Outcome
+                                </p>
+
+                                <small class="text-muted">
+                                    Agent: @interaction.AgentName
+
+                                    @if (interaction.DurationMinutes.HasValue)
+                                    {
+                                        <span>
+                                            | Duration: @interaction.DurationMinutes minutes
+                                        </span>
+                                    }
+                                </small>
+
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <p class="text-muted mb-0">
+                            No interactions have been logged yet.
+                        </p>
+                    }
+
+                </div>
+            </div>
+
+            <!-- STATUS HISTORY -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-body p-4">
+
+                    <h5 class="mb-3">Status History</h5>
+
+                    @if (!Model.History.Any())
+                    {
+                        <p class="text-muted">No status history available.</p>
+                    }
+                    else
+                    {
+                        @foreach (var item in Model.History)
+                        {
+                            <div class="border-start border-3 ps-3 mb-4">
+
+                                <strong>
+                                    @if (item.OldStatus.HasValue)
+                                    {
+                                        @item.OldStatus
+                                        <text> → </text>
+                                    }
+
+                                    @item.NewStatus
+                                </strong>
+
+                                <div class="text-muted small">
+                                    @item.ChangedAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                                </div>
+
+                                <div class="small">
+                                    By: @item.ChangedBy
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(item.Reason))
+                                {
+                                    <p class="mb-0 mt-1">@item.Reason</p>
+                                }
+
+                            </div>
+                        }
+                    }
+
+                </div>
+            </div>
+
+        </div>
+
+        <!-- SIDEBAR -->
+        <div class="col-lg-4">
+
+            <!-- CUSTOMER INFORMATION -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-body">
+
+                    <h5 class="mb-3">Customer Information</h5>
+
+                    <p>
+                        <strong>Name</strong><br />
+                        @Model.CustomerName
+                    </p>
+
+                    <p>
+                        <strong>Email</strong><br />
+                        @Model.CustomerEmail
+                    </p>
+
+                    <p>
+                        <strong>Phone</strong><br />
+                        @Model.CustomerPhone
+                    </p>
+
+                    <p>
+                        <strong>Reference</strong><br />
+                        @Model.CustomerReference
+                    </p>
+
+                </div>
+            </div>
+
+            <!-- SLA INFORMATION -->
+            <div class="card shadow-sm">
+                <div class="card-body">
+
+                    <h5 class="mb-3">SLA Information</h5>
+
+                    <p>
+                        <strong>Created</strong><br />
+                        @Model.CreatedAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                    </p>
+
+                    <p>
+                        <strong>Response Deadline</strong><br />
+                        @Model.ResponseDueAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                    </p>
+
+                    <p class="mb-0">
+                        <strong>Resolution Deadline</strong><br />
+                        @Model.ResolutionDueAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                    </p>
+
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>

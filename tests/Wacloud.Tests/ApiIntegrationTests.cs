@@ -188,4 +188,58 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Contains("TicketClosed", auditJson);
         Assert.Contains("TicketReopened", auditJson);
     }
+
+    [Fact]
+    public async Task DeleteTicket_EnforcesRbacOwnershipAndWritesImmutableAuditLog()
+    {
+        var customer1Token = await LoginAndGetTokenAsync("customer1@wacloud.local", "WacloudCustomer1@2026");
+        var agent1Token = await LoginAndGetTokenAsync("agent1@wacloud.local", "WacloudAgent1@2026");
+        var adminToken = await LoginAndGetTokenAsync("admin@wacloud.local", "WacloudAdmin@2026");
+
+        // Customer creates an unassigned ticket and deletes it immediately (200 OK)
+        var createResp1 = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Post, "/api/tickets", customer1Token, new
+        {
+            subject = "Accidental duplicate ticket",
+            description = "Submitted twice by mistake, withdrawing before pickup.",
+            category = "General Inquiry",
+            priority = "Low"
+        }));
+        Assert.Equal(HttpStatusCode.Created, createResp1.StatusCode);
+        using var doc1 = JsonDocument.Parse(await createResp1.Content.ReadAsStringAsync());
+        var ticket1Id = doc1.RootElement.GetProperty("data").GetProperty("id").GetInt32();
+
+        var customerDeleteResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Delete, $"/api/tickets/{ticket1Id}", customer1Token));
+        Assert.Equal(HttpStatusCode.OK, customerDeleteResp.StatusCode);
+
+        // Customer creates a second ticket, Agent claims it -> Customer can no longer delete (409), Agent forbidden (403), Admin can delete (200)
+        var createResp2 = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Post, "/api/tickets", customer1Token, new
+        {
+            subject = "Claimed ticket delete test",
+            description = "Testing delete permissions after an agent picks up the ticket.",
+            category = "Billing",
+            priority = "Medium"
+        }));
+        Assert.Equal(HttpStatusCode.Created, createResp2.StatusCode);
+        using var doc2 = JsonDocument.Parse(await createResp2.Content.ReadAsStringAsync());
+        var ticket2Id = doc2.RootElement.GetProperty("data").GetProperty("id").GetInt32();
+
+        var claimResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Post, $"/api/tickets/{ticket2Id}/claim", agent1Token));
+        Assert.Equal(HttpStatusCode.OK, claimResp.StatusCode);
+
+        var customerBlockedResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Delete, $"/api/tickets/{ticket2Id}", customer1Token));
+        Assert.Equal(HttpStatusCode.Conflict, customerBlockedResp.StatusCode);
+
+        var agentBlockedResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Delete, $"/api/tickets/{ticket2Id}", agent1Token));
+        Assert.Equal(HttpStatusCode.Forbidden, agentBlockedResp.StatusCode);
+
+        var adminDeleteResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Delete, $"/api/tickets/{ticket2Id}", adminToken));
+        Assert.Equal(HttpStatusCode.OK, adminDeleteResp.StatusCode);
+
+        var auditResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Get, $"/api/audit-logs?action=TicketDeleted&pageSize=20", adminToken));
+        Assert.Equal(HttpStatusCode.OK, auditResp.StatusCode);
+        var auditJson = await auditResp.Content.ReadAsStringAsync();
+        Assert.Contains("TicketDeleted", auditJson);
+        Assert.Contains(ticket1Id.ToString(), auditJson);
+        Assert.Contains(ticket2Id.ToString(), auditJson);
+    }
 }

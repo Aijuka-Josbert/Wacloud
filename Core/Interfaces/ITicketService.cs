@@ -197,6 +197,12 @@ public interface ITicketService
         string reason,
         CancellationToken cancellationToken = default);
 
+    Task<ServiceResult> DeleteTicketAsync(
+        int ticketId,
+        string actorId,
+        string actorRole,
+        CancellationToken cancellationToken = default);
+
     Task<DashboardMetricsDto> GetDashboardMetricsAsync(
         string userId,
         string role,

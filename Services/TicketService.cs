@@ -755,6 +755,81 @@ public class TicketService : ITicketService
             $"{ticket.TicketNumber} reopened successfully.");
     }
 
+    public async Task<ServiceResult> DeleteTicketAsync(
+        int ticketId,
+        string actorId,
+        string actorRole,
+        CancellationToken cancellationToken = default)
+    {
+        var ticket = await _db.Tickets
+            .FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
+
+        if (ticket is null)
+            return ServiceResult.NotFound("Ticket not found.");
+
+        if (actorRole == UserRole.Customer.ToString())
+        {
+            if (ticket.CustomerId != actorId)
+                return ServiceResult.NotFound("Ticket not found.");
+
+            if (ticket.Status != TicketStatus.Open || ticket.AssignedAgentId is not null)
+                return ServiceResult.Conflict(
+                    "Only unassigned Open tickets can be deleted. Once picked up by an agent, the ticket cannot be deleted.");
+        }
+        else if (actorRole != UserRole.Admin.ToString())
+        {
+            return ServiceResult.Forbidden("Only Administrators or the ticket owner (while unassigned) can delete a ticket.");
+        }
+
+        var now = DateTime.UtcNow;
+        var deletedSummary =
+            $"{ticket.TicketNumber} | Subject={ticket.Subject} | Status={ticket.Status} | Priority={ticket.Priority}";
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            var interactions = await _db.TicketInteractions
+                .Where(i => i.TicketId == ticket.Id)
+                .ToListAsync(cancellationToken);
+            if (interactions.Count > 0)
+                _db.TicketInteractions.RemoveRange(interactions);
+
+            var histories = await _db.TicketStatusHistories
+                .Where(h => h.TicketId == ticket.Id)
+                .ToListAsync(cancellationToken);
+            if (histories.Count > 0)
+                _db.TicketStatusHistories.RemoveRange(histories);
+
+            _db.Tickets.Remove(ticket);
+
+            _auditService.StageAuditEntry(
+                "Ticket",
+                ticket.Id.ToString(),
+                "TicketDeleted",
+                actorId,
+                actorRole,
+                deletedSummary,
+                "Deleted",
+                now);
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return ServiceResult.Conflict(
+                "The ticket was modified before deletion. Refresh and try again.");
+        }
+
+        _logger.LogInformation(
+            "Ticket {TicketNumber} (Id={TicketId}) deleted by {ActorRole} ({ActorId})",
+            ticket.TicketNumber, ticket.Id, actorRole, actorId);
+
+        return ServiceResult.Ok($"{ticket.TicketNumber} deleted successfully.");
+    }
+
     public async Task<DashboardMetricsDto> GetDashboardMetricsAsync(
         string userId,
         string role,

@@ -176,6 +176,61 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Users));
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteUser(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(adminId))
+            return Forbid();
+
+        if (id == adminId)
+        {
+            TempData["Error"] = "You cannot delete your own administrator account.";
+            return RedirectToAction(nameof(Users));
+        }
+
+        var user = await _userManager.FindByIdAsync(id);
+        if (user is null)
+            return NotFound();
+
+        var hasHistory =
+            await _db.Tickets.AnyAsync(t => t.CustomerId == id || t.AssignedAgentId == id, cancellationToken) ||
+            await _db.TicketInteractions.AnyAsync(i => i.AgentId == id, cancellationToken) ||
+            await _db.TicketStatusHistories.AnyAsync(h => h.ChangedById == id, cancellationToken);
+
+        if (hasHistory)
+        {
+            TempData["Error"] =
+                $"Cannot permanently delete {user.FullName} because they have linked tickets or history. Deactivate the account instead to preserve audit integrity.";
+            return RedirectToAction(nameof(Users));
+        }
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var deleteResult = await _userManager.DeleteAsync(user);
+        if (!deleteResult.Succeeded)
+        {
+            TempData["Error"] = "Could not delete user account.";
+            return RedirectToAction(nameof(Users));
+        }
+
+        _auditService.StageAuditEntry(
+            "User",
+            user.Id,
+            "UserDeleted",
+            adminId,
+            UserRole.Admin.ToString(),
+            $"Email={user.Email}; Role={roles.FirstOrDefault() ?? "None"}",
+            "Deleted");
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        TempData["Success"] = $"User {user.FullName} was permanently deleted.";
+        return RedirectToAction(nameof(Users));
+    }
+
     [HttpGet]
     public async Task<IActionResult> AuditLogs(
         [FromQuery] AuditLogFilterParams filter,
@@ -264,6 +319,30 @@ public class AdminController : Controller
             model.TicketId,
             adminId,
             model.Reason,
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["Success"] = result.Message;
+        else
+            TempData["Error"] = result.Message;
+
+        return RedirectToAction(nameof(Tickets));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteTicket(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(adminId))
+            return Forbid();
+
+        var result = await _ticketService.DeleteTicketAsync(
+            id,
+            adminId,
+            UserRole.Admin.ToString(),
             cancellationToken);
 
         if (result.Succeeded)

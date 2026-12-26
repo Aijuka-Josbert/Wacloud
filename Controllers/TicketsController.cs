@@ -101,4 +101,28 @@ public class TicketsController : Controller
 
         return View(result.Data);
     }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(customerId))
+            return Forbid();
+
+        var result = await _ticketService.DeleteTicketAsync(
+            id,
+            customerId,
+            Wacloud.Core.Enums.UserRole.Customer.ToString(),
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["SuccessMessage"] = result.Message;
+        else
+            TempData["ErrorMessage"] = result.Message;
+
+        return RedirectToAction(nameof(MyTickets));
+    }
 }

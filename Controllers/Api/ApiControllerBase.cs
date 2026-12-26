@@ -37,4 +37,32 @@ public abstract class ApiControllerBase : ControllerBase
                 statusCode: StatusCodes.Status500InternalServerError)
         };
     }
+
+    protected IActionResult FromResult(ServiceResult result)
+    {
+        return result.Status switch
+        {
+            ServiceStatus.Ok => Ok(new { message = result.Message }),
+            ServiceStatus.BadRequest => Problem(
+                title: "Bad Request",
+                detail: result.Message,
+                statusCode: StatusCodes.Status400BadRequest),
+            ServiceStatus.Forbidden => Problem(
+                title: "Forbidden",
+                detail: result.Message,
+                statusCode: StatusCodes.Status403Forbidden),
+            ServiceStatus.NotFound => Problem(
+                title: "Not Found",
+                detail: result.Message,
+                statusCode: StatusCodes.Status404NotFound),
+            ServiceStatus.Conflict => Problem(
+                title: "Conflict",
+                detail: result.Message,
+                statusCode: StatusCodes.Status409Conflict),
+            _ => Problem(
+                title: "Error",
+                detail: result.Message,
+                statusCode: StatusCodes.Status500InternalServerError)
+        };
+    }
 }

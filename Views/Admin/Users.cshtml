@@ -71,13 +71,13 @@
                                 }
                             </td>
                             <td class="small text-muted">@user.CreatedAtUtc.ToString("dd MMM yyyy")</td>
-                            <td class="text-end">
+                            <td class="text-end text-nowrap">
                                 <form asp-action="ToggleUserStatus" method="post" class="d-inline">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="id" value="@user.Id" />
                                     @if (user.IsActive)
                                     {
-                                        <button type="submit" class="btn btn-sm btn-outline-danger" data-loading-text="Updating...">
+                                        <button type="submit" class="btn btn-sm btn-outline-warning" data-loading-text="Updating...">
                                             Deactivate
                                         </button>
                                     }
@@ -87,6 +87,14 @@
                                             Activate
                                         </button>
                                     }
+                                </form>
+                                <form asp-action="DeleteUser" method="post" class="d-inline ms-1"
+                                      data-confirm="Permanently delete user @user.FullName (@user.Email)? Users with ticket history cannot be deleted.">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@user.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" data-loading-text="Deleting...">
+                                        Delete
+                                    </button>
                                 </form>
                             </td>
                         </tr>

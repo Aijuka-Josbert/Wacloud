@@ -322,4 +322,31 @@ public class TicketsApiController : ApiControllerBase
         var result = await _ticketService.ReopenTicketAsync(id, adminId, request.Reason, cancellationToken);
         return FromResult(result);
     }
+
+    /// <summary>
+    /// Deletes a ticket (Admin can delete any ticket; Customer can delete only their own unassigned Open ticket).
+    /// Always records a TicketDeleted entry in the immutable audit log.
+    /// </summary>
+    [HttpDelete("{id:int}")]
+    [Authorize(AuthenticationSchemes = ApiAuthSchemes, Roles = "Customer,Admin")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteTicket(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(actorId))
+            return Unauthorized();
+
+        var actorRole = User.IsInRole(UserRole.Admin.ToString())
+            ? UserRole.Admin.ToString()
+            : UserRole.Customer.ToString();
+
+        var result = await _ticketService.DeleteTicketAsync(id, actorId, actorRole, cancellationToken);
+        return FromResult(result);
+    }
 }

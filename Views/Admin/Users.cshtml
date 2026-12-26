@@ -1,0 +1,105 @@
+@model List<Wacloud.Models.ViewModels.AdminUserListItemViewModel>
+
+@{
+    ViewData["Title"] = "User Management";
+}
+
+<div class="container">
+    @if (TempData["Success"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show">@TempData["Success"]<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    }
+    @if (TempData["Error"] != null)
+    {
+        <div class="alert alert-danger alert-dismissible fade show">@TempData["Error"]<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    }
+
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+            <h2 class="mb-1">User &amp; Role Management</h2>
+            <p class="wc-subtitle mb-0">Manage registered call center accounts, role assignments, and active access status.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="CreateUser" class="btn btn-wc-primary">+ Create User</a>
+            <a asp-action="Tickets" class="btn btn-outline-secondary">Back to Tickets</a>
+        </div>
+    </div>
+
+    <div class="wc-card">
+        <div class="table-responsive">
+            <table class="table wc-table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Account Status</th>
+                        <th>Password Setup</th>
+                        <th>Created (UTC)</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in Model)
+                    {
+                        <tr>
+                            <td class="fw-semibold" style="color: var(--wc-espresso);">@user.FullName</td>
+                            <td>@user.Email</td>
+                            <td>
+                                <span class="wc-badge" style="background: var(--wc-surface-alt); color: var(--wc-ocean);">
+                                    @user.Role
+                                </span>
+                            </td>
+                            <td>
+                                @if (user.IsActive)
+                                {
+                                    <span class="wc-badge badge-sla-ok">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="wc-badge badge-sla-overdue">Inactive</span>
+                                }
+                            </td>
+                            <td>
+                                @if (user.MustChangePassword)
+                                {
+                                    <span class="wc-badge badge-sla-warn">Change Required</span>
+                                }
+                                else
+                                {
+                                    <span class="wc-badge badge-status-closed">Completed</span>
+                                }
+                            </td>
+                            <td class="small text-muted">@user.CreatedAtUtc.ToString("dd MMM yyyy")</td>
+                            <td class="text-end">
+                                <form asp-action="ToggleUserStatus" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@user.Id" />
+                                    @if (user.IsActive)
+                                    {
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" data-loading-text="Updating...">
+                                            Deactivate
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="submit" class="btn btn-sm btn-outline-success" data-loading-text="Updating...">
+                                            Activate
+                                        </button>
+                                    }
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (!Model.Any())
+        {
+            <div class="wc-empty-state">
+                <p class="mb-0">No users found.</p>
+            </div>
+        }
+    </div>
+</div>

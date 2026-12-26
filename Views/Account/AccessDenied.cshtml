@@ -1,11 +1,22 @@
-
 @{
     ViewData["Title"] = "Access Denied";
-    Layout = "_LoginLayout";
 }
 
-<div class="login-card">
-    <h2>Access Denied</h2>
-    <p>You do not have permission to access this resource.</p>
-    <a asp-controller="Dashboard" asp-action="Index">Return to Dashboard</a>
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-7 col-lg-6">
+            <div class="wc-card text-center p-5">
+                <div class="mb-3">
+                    <span class="wc-badge badge-sla-overdue px-3 py-2">403 &bull; Access Denied</span>
+                </div>
+                <h3 class="fw-bold mb-2" style="color: var(--wc-espresso);">Insufficient Permissions</h3>
+                <p class="text-muted mb-4">
+                    Your current role does not have permission to access this resource. All authorization checks are enforced server-side.
+                </p>
+                <a asp-controller="Dashboard" asp-action="Index" class="btn btn-wc-primary">
+                    Return to Dashboard
+                </a>
+            </div>
+        </div>
+    </div>
 </div>

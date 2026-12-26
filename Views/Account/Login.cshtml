@@ -1,4 +1,3 @@
-
 @model Wacloud.Models.ViewModels.LoginViewModel
 
 @{
@@ -6,40 +5,44 @@
     Layout = "_LoginLayout";
 }
 
-<div class="login-card">
-    <div class="login-heading">
-        <h1>WACLOUD</h1>
-        <p>Support Management Portal</p>
+<div class="wc-auth-card">
+    <div class="text-center mb-4">
+        <img src="~/images/wacloud-logo.png" alt="WACLOUD - Your Cloud Corporate Partner" class="wc-auth-logo" />
+        <h5 class="fw-bold mb-1" style="color: var(--wc-espresso);">Support Ticket &amp; Audit Tracker</h5>
+        <p class="small mb-0" style="color: var(--wc-steel);">Sign in to access your role workspace</p>
     </div>
 
     <form asp-action="Login" method="post">
         @Html.AntiForgeryToken()
         <input type="hidden" name="returnUrl" value="@ViewData["ReturnUrl"]" />
 
-        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small" role="alert"></div>
 
-        <div class="form-group">
-            <label asp-for="Email"></label>
-            <input asp-for="Email" class="form-control"
-                   placeholder="Enter your email" autocomplete="username" />
-            <span asp-validation-for="Email" class="text-danger"></span>
+        <div class="mb-3">
+            <label asp-for="Email" class="form-label fw-semibold"></label>
+            <input asp-for="Email" class="form-control" placeholder="name@wacloud.local" autocomplete="username" />
+            <span asp-validation-for="Email" class="text-danger small"></span>
         </div>
 
-        <div class="form-group">
-            <label asp-for="Password"></label>
-            <input asp-for="Password" class="form-control"
-                   placeholder="Enter your password"
-                   autocomplete="current-password" />
-            <span asp-validation-for="Password" class="text-danger"></span>
+        <div class="mb-3">
+            <label asp-for="Password" class="form-label fw-semibold"></label>
+            <input asp-for="Password" class="form-control" placeholder="Enter your password" autocomplete="current-password" />
+            <span asp-validation-for="Password" class="text-danger small"></span>
         </div>
 
-        <div class="remember-me">
-            <input asp-for="RememberMe" />
-            <label asp-for="RememberMe"></label>
+        <div class="form-check mb-4">
+            <input asp-for="RememberMe" class="form-check-input" />
+            <label asp-for="RememberMe" class="form-check-label small"></label>
         </div>
 
-        <button type="submit" class="login-button">Sign In</button>
+        <button type="submit" class="btn btn-wc-primary w-100 py-2" data-loading-text="Signing in...">
+            Sign In
+        </button>
     </form>
+
+    <div class="text-center mt-4 pt-3 border-top">
+        <span class="small" style="color: var(--wc-steel);">WACLOUD IT Solutions &bull; Bugolobi, Kampala</span>
+    </div>
 </div>
 
 @section Scripts {

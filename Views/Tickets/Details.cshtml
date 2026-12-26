@@ -1,0 +1,87 @@
+@model Wacloud.Core.Interfaces.TicketDetailDto
+@using Wacloud.Core.Enums
+
+@{
+    ViewData["Title"] = $"Ticket {Model.TicketNumber}";
+    string StatusBadge(TicketStatus s) => $"badge-status-{s.ToString().ToLowerInvariant()}";
+    string PriorityBadge(TicketPriority p) => $"badge-priority-{p.ToString().ToLowerInvariant()}";
+}
+
+<div class="container">
+    <div class="wc-page-header d-flex justify-content-between align-items-center">
+        <div>
+            <h2 class="mb-1">@Model.TicketNumber</h2>
+            <p class="wc-subtitle mb-0">@Model.Subject</p>
+        </div>
+        <a asp-action="MyTickets" class="btn btn-outline-secondary">Back to My Tickets</a>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="wc-card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Ticket Details</span>
+                    <div class="d-flex gap-2">
+                        <span class="wc-badge @PriorityBadge(Model.Priority)">@Model.Priority Priority</span>
+                        <span class="wc-badge @StatusBadge(Model.Status)">@Model.Status</span>
+                    </div>
+                </div>
+                <div class="card-body p-4">
+                    <div class="small text-muted mb-3">
+                        Category: <strong>@Model.Category</strong>
+                        @if (!string.IsNullOrWhiteSpace(Model.CustomerReference))
+                        {
+                            <span> &bull; Ref: <strong>@Model.CustomerReference</strong></span>
+                        }
+                    </div>
+                    <h6 class="fw-bold" style="color: var(--wc-espresso);">Description</h6>
+                    <p class="mb-0" style="white-space: pre-wrap;">@Model.Description</p>
+                </div>
+            </div>
+
+            <div class="wc-card">
+                <div class="card-header">Status History</div>
+                <div class="card-body p-4">
+                    @if (!Model.History.Any())
+                    {
+                        <p class="text-muted mb-0">No status history recorded yet.</p>
+                    }
+                    else
+                    {
+                        @foreach (var item in Model.History)
+                        {
+                            <div class="wc-timeline-item">
+                                <div class="fw-bold" style="color: var(--wc-espresso);">
+                                    @if (item.OldStatus.HasValue)
+                                    {
+                                        <span>@item.OldStatus &rarr; </span>
+                                    }
+                                    @item.NewStatus
+                                </div>
+                                <div class="small text-muted">
+                                    @item.ChangedAtUtc.ToString("dd MMM yyyy HH:mm") UTC &bull; Updated by @item.ChangedByName
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(item.Reason))
+                                {
+                                    <p class="mb-0 mt-1 small">@item.Reason</p>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="wc-card">
+                <div class="card-header">Request Summary</div>
+                <div class="card-body">
+                    <p class="mb-2"><strong>Assigned Agent:</strong><br />@(Model.AssignedAgentName ?? "Awaiting pickup in queue")</p>
+                    <p class="mb-2"><strong>Submitted (UTC):</strong><br />@Model.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                    <p class="mb-2"><strong>Last Updated (UTC):</strong><br />@Model.UpdatedAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                    <p class="mb-0"><strong>Target Resolution (UTC):</strong><br />@Model.ResolutionDueAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

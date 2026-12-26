@@ -1,85 +1,125 @@
-
-@model List<Wacloud.Controllers.AuditLogViewModel>
+@model Wacloud.Models.ViewModels.PagedAuditLogsViewModel
 
 @{
-    ViewData["Title"] = "Audit Logs";
+    ViewData["Title"] = "Immutable Audit Logs";
 }
 
-<div class="container py-4">
-
-    <div class="mb-4">
-        <h2>System Audit Logs</h2>
-        <p class="text-muted">
-            Review recorded system activities and changes.
-        </p>
+<div class="container">
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+            <h2 class="mb-1">Immutable System Audit Logs</h2>
+            <p class="wc-subtitle mb-0">Read-only, tamper-protected history of all state transitions, assignments, escalations, and SLA breaches.</p>
+        </div>
+        <a href="/api/audit-logs" target="_blank" class="btn btn-outline-primary btn-sm">JSON API View</a>
     </div>
 
-    <div class="card shadow-sm">
-        <div class="card-header">
-            <h5 class="mb-0">Recent Activity</h5>
+    <div class="wc-card mb-4">
+        <div class="card-body">
+            <form method="get" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Search</label>
+                    <input type="text" name="Search" value="@Model.Filter.Search" class="form-control form-control-sm"
+                           placeholder="Entity ID, action, old/new value..." />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Entity Type</label>
+                    <select name="EntityType" class="form-select form-select-sm">
+                        <option value="">All Entities</option>
+                        <option value="Ticket" selected="@(Model.Filter.EntityType == "Ticket")">Ticket</option>
+                        <option value="User" selected="@(Model.Filter.EntityType == "User")">User</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Actor Role</label>
+                    <select name="ActorRole" class="form-select form-select-sm">
+                        <option value="">All Roles</option>
+                        @foreach (var role in new[] { "System", "Admin", "Supervisor", "Agent", "Customer" })
+                        {
+                            <option value="@role" selected="@(Model.Filter.ActorRole == role)">@role</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-wc-primary flex-grow-1">Filter</button>
+                    <a asp-action="AuditLogs" class="btn btn-sm btn-outline-secondary">Reset</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="wc-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Audit Trail (@Model.Logs.TotalCount records)</span>
+            <span class="small text-muted">Append-only &bull; Admin Read-Only</span>
         </div>
 
-        <div class="card-body table-responsive">
-
-            <table class="table table-hover align-middle">
-
+        <div class="table-responsive">
+            <table class="table wc-table table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th>Date (UTC)</th>
+                        <th>Timestamp (UTC)</th>
                         <th>Entity</th>
                         <th>Action</th>
-                        <th>Actor</th>
+                        <th>Performed By</th>
                         <th>Old Value</th>
                         <th>New Value</th>
                     </tr>
                 </thead>
-
                 <tbody>
-                    @foreach (var log in Model)
+                    @foreach (var log in Model.Logs.Items)
                     {
                         <tr>
-                            <td>
-                                @log.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")
+                            <td class="small text-nowrap">@log.TimestampUtc.ToString("dd MMM yyyy HH:mm:ss")</td>
+                            <td class="text-nowrap">
+                                <strong style="color: var(--wc-espresso);">@log.EntityType</strong>
+                                <span class="text-muted">#@log.EntityId</span>
                             </td>
-
                             <td>
-                                @log.EntityType #@log.EntityId
-                            </td>
-
-                            <td>
-                                <span class="badge bg-secondary">
+                                <span class="wc-badge" style="background: var(--wc-surface-alt); color: var(--wc-royal); border: 1px solid var(--wc-border);">
                                     @log.Action
                                 </span>
                             </td>
-
                             <td>
-                                @log.ActorRole
-                                <div class="small text-muted">
-                                    @(log.ActorId ?? "System")
-                                </div>
+                                <div class="fw-semibold small">@log.PerformedByName</div>
+                                <span class="wc-badge badge-priority-low">@log.PerformedByRole</span>
                             </td>
-
-                            <td>
-                                @(log.OldValue ?? "-")
-                            </td>
-
-                            <td>
-                                @(log.NewValue ?? "-")
-                            </td>
+                            <td class="small text-muted">@(log.OldValue ?? "—")</td>
+                            <td class="small">@(log.NewValue ?? "—")</td>
                         </tr>
                     }
                 </tbody>
-
             </table>
-
-            @if (!Model.Any())
-            {
-                <p class="text-muted text-center">
-                    No audit records found.
-                </p>
-            }
-
         </div>
-    </div>
 
+        @if (!Model.Logs.Items.Any())
+        {
+            <div class="wc-empty-state">
+                <h6 class="fw-bold" style="color: var(--wc-espresso);">No audit logs found</h6>
+                <p class="small mb-0">Try widening your filter criteria.</p>
+            </div>
+        }
+
+        @if (Model.Logs.TotalPages > 1)
+        {
+            <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                <small class="text-muted">Page @Model.Logs.Page of @Model.Logs.TotalPages</small>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(Model.Logs.HasPrevious ? "" : "disabled")">
+                        <a class="page-link" asp-action="AuditLogs"
+                           asp-route-Page="@(Model.Logs.Page - 1)"
+                           asp-route-EntityType="@Model.Filter.EntityType"
+                           asp-route-ActorRole="@Model.Filter.ActorRole"
+                           asp-route-Search="@Model.Filter.Search">Previous</a>
+                    </li>
+                    <li class="page-item @(Model.Logs.HasNext ? "" : "disabled")">
+                        <a class="page-link" asp-action="AuditLogs"
+                           asp-route-Page="@(Model.Logs.Page + 1)"
+                           asp-route-EntityType="@Model.Filter.EntityType"
+                           asp-route-ActorRole="@Model.Filter.ActorRole"
+                           asp-route-Search="@Model.Filter.Search">Next</a>
+                    </li>
+                </ul>
+            </div>
+        }
+    </div>
 </div>

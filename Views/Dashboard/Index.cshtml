@@ -1,60 +1,193 @@
-
 @model Wacloud.Models.ViewModels.DashboardViewModel
+@using Wacloud.Core.Enums
 
 @{
     ViewData["Title"] = "Dashboard";
+    string StatusBadgeClass(TicketStatus s) => s switch
+    {
+        TicketStatus.Open => "badge-status-open",
+        TicketStatus.InProgress => "badge-status-inprogress",
+        TicketStatus.Pending => "badge-status-pending",
+        TicketStatus.Escalated => "badge-status-escalated",
+        TicketStatus.Resolved => "badge-status-resolved",
+        TicketStatus.Closed => "badge-status-closed",
+        _ => "badge-status-closed"
+    };
+    string PriorityBadgeClass(TicketPriority p) => p switch
+    {
+        TicketPriority.Critical => "badge-priority-critical",
+        TicketPriority.High => "badge-priority-high",
+        TicketPriority.Medium => "badge-priority-medium",
+        _ => "badge-priority-low"
+    };
 }
 
-<div class="container py-5">
-
-    <div class="d-flex justify-content-between align-items-center mb-5">
+<div class="container">
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
         <div>
-            <h2>WACLOUD Support Portal</h2>
-            <p class="text-muted mb-0">Call Center & Support Ticket Management</p>
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <h2 class="mb-0">@Model.WelcomeMessage</h2>
+                <span class="wc-badge" style="background: var(--wc-surface-alt); color: var(--wc-ocean); border: 1px solid var(--wc-cyan);">
+                    @Model.Role
+                </span>
+            </div>
+            <p class="wc-subtitle mb-0">@Model.Description</p>
         </div>
 
-        <form asp-controller="Account" asp-action="Logout" method="post">
-            @Html.AntiForgeryToken()
-            <button type="submit" class="btn btn-outline-danger">
-                Sign Out
-            </button>
-        </form>
+        <div class="d-flex gap-2 flex-wrap">
+            @if (Model.Role == "Customer")
+            {
+                <a asp-controller="Tickets" asp-action="Create" class="btn btn-wc-primary">+ Create Ticket</a>
+                <a asp-controller="Tickets" asp-action="MyTickets" class="btn btn-outline-primary">View My Tickets</a>
+            }
+            else if (Model.Role == "Agent")
+            {
+                <a asp-controller="Agents" asp-action="Queue" class="btn btn-wc-primary">Open Queue (@Model.Metrics.UnassignedTickets)</a>
+                <a asp-controller="Agents" asp-action="MyTickets" class="btn btn-outline-primary">My Assigned Tickets</a>
+            }
+            else if (Model.Role == "Supervisor")
+            {
+                <a asp-controller="Supervisor" asp-action="Index" class="btn btn-wc-primary">Manage Operations &amp; SLA</a>
+                <a asp-controller="Supervisor" asp-action="Index" asp-route-OnlyOverdue="true" class="btn btn-wc-maroon">
+                    Overdue Tickets (@Model.Metrics.OverdueTickets)
+                </a>
+            }
+            else if (Model.Role == "Admin")
+            {
+                <a asp-controller="Supervisor" asp-action="Index" class="btn btn-wc-primary">Operations &amp; SLA</a>
+                <a asp-controller="Admin" asp-action="Tickets" class="btn btn-outline-primary">Ticket Closure</a>
+                <a asp-controller="Admin" asp-action="AuditLogs" class="btn btn-wc-cyan">Audit Logs</a>
+                <a asp-controller="Admin" asp-action="Users" class="btn btn-outline-secondary">Users</a>
+            }
+        </div>
     </div>
 
-    <div class="card shadow-sm border-0">
-        <div class="card-body p-4">
-            <h3>@Model.WelcomeMessage</h3>
+    <!-- KPI METRICS ROW -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="wc-kpi-card kpi-royal">
+                <div class="wc-kpi-label">@(Model.Role == "Agent" ? "My Assigned" : Model.Role == "Customer" ? "My Tickets" : "Total Tickets")</div>
+                <div class="wc-kpi-value mt-1">@Model.Metrics.TotalTickets</div>
+            </div>
+        </div>
 
-            <p class="text-muted">@Model.Description</p>
-
-            <hr />
-
-            <div class="row">
-                <div class="col-md-6 mb-3">
-                    <strong>Full Name</strong>
-                    <p>@Model.FullName</p>
+        @if (Model.Role != "Customer")
+        {
+            <div class="col-6 col-lg-3">
+                <div class="wc-kpi-card">
+                    <div class="wc-kpi-label">Unassigned Queue</div>
+                    <div class="wc-kpi-value mt-1">@Model.Metrics.UnassignedTickets</div>
                 </div>
-
-                <div class="col-md-6 mb-3">
-                    <strong>Email Address</strong>
-                    <p>@Model.Email</p>
+            </div>
+        }
+        else
+        {
+            <div class="col-6 col-lg-3">
+                <div class="wc-kpi-card">
+                    <div class="wc-kpi-label">Open / Active</div>
+                    <div class="wc-kpi-value mt-1">@(Model.Metrics.OpenTickets + Model.Metrics.InProgressTickets)</div>
                 </div>
+            </div>
+        }
 
-                <div class="col-md-6">
-                    <strong>Account Role</strong>
-                    <p>
-                        <span class="badge bg-primary">@Model.Role</span>
-                    </p>
+        <div class="col-6 col-lg-3">
+            <div class="wc-kpi-card kpi-maroon">
+                <div class="wc-kpi-label">Overdue / Escalated</div>
+                <div class="wc-kpi-value mt-1">
+                    @Model.Metrics.OverdueTickets
+                    <span class="fs-6 fw-normal text-muted">/ @Model.Metrics.EscalatedTickets esc.</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="wc-kpi-card kpi-green">
+                <div class="wc-kpi-label">@(Model.Role == "Admin" ? "Audit Events (24h)" : "Resolved / Closed")</div>
+                <div class="wc-kpi-value mt-1">
+                    @(Model.Role == "Admin" ? Model.Metrics.RecentAuditCount : Model.Metrics.ResolvedTickets + Model.Metrics.ClosedTickets)
                 </div>
             </div>
         </div>
     </div>
 
-    <div class="mt-4">
-        <h4>Dashboard Overview</h4>
-        <p class="text-muted">
-            Your role-specific support management workspace will appear here.
-        </p>
+    <!-- RECENT TICKETS -->
+    <div class="wc-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Recent Ticket Activity</span>
+            @if (Model.Metrics.ApproachingSlaTickets > 0 && Model.Role != "Customer")
+            {
+                <span class="wc-badge badge-sla-warn">@Model.Metrics.ApproachingSlaTickets approaching SLA</span>
+            }
+        </div>
+        <div class="card-body p-0">
+            @if (!Model.Metrics.RecentTickets.Any())
+            {
+                <div class="wc-empty-state">
+                    <h6 class="fw-bold mb-1" style="color: var(--wc-espresso);">No ticket activity yet</h6>
+                    <p class="mb-0 small">Tickets assigned to your workspace will appear here automatically.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table wc-table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Ticket</th>
+                                <th>Category</th>
+                                <th>Priority</th>
+                                <th>Status</th>
+                                <th>SLA</th>
+                                <th>Updated (UTC)</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var t in Model.Metrics.RecentTickets)
+                            {
+                                <tr>
+                                    <td>
+                                        <strong style="color: var(--wc-espresso);">@t.TicketNumber</strong>
+                                        <div class="small text-muted">@t.Subject</div>
+                                    </td>
+                                    <td>@t.Category</td>
+                                    <td><span class="wc-badge @PriorityBadgeClass(t.Priority)">@t.Priority</span></td>
+                                    <td><span class="wc-badge @StatusBadgeClass(t.Status)">@t.Status</span></td>
+                                    <td>
+                                        @if (t.IsOverdue && t.Status != TicketStatus.Closed)
+                                        {
+                                            <span class="wc-badge badge-sla-overdue">Overdue</span>
+                                        }
+                                        else if (t.IsApproachingSla)
+                                        {
+                                            <span class="wc-badge badge-sla-warn">Approaching</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="wc-badge badge-sla-ok">Within SLA</span>
+                                        }
+                                    </td>
+                                    <td class="small text-muted">@t.UpdatedAtUtc.ToString("dd MMM yyyy HH:mm")</td>
+                                    <td class="text-end">
+                                        @if (Model.Role == "Customer")
+                                        {
+                                            <a asp-controller="Tickets" asp-action="Details" asp-route-id="@t.Id" class="btn btn-sm btn-outline-primary">Details</a>
+                                        }
+                                        else if (Model.Role == "Agent")
+                                        {
+                                            <a asp-controller="Agents" asp-action="Details" asp-route-id="@t.Id" class="btn btn-sm btn-outline-primary">Open</a>
+                                        }
+                                        else
+                                        {
+                                            <a asp-controller="Supervisor" asp-action="Details" asp-route-id="@t.Id" class="btn btn-sm btn-outline-primary">Inspect</a>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
     </div>
-
 </div>

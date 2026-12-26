@@ -1,91 +1,138 @@
-
-@model IEnumerable<Wacloud.Models.ViewModels.CustomerTicketListItemViewModel>
+@model Wacloud.Models.ViewModels.PagedTicketsViewModel
+@using Wacloud.Core.Enums
 
 @{
     ViewData["Title"] = "My Support Tickets";
+    string StatusBadge(TicketStatus s) => $"badge-status-{s.ToString().ToLowerInvariant()}";
+    string PriorityBadge(TicketPriority p) => $"badge-priority-{p.ToString().ToLowerInvariant()}";
 }
 
-<div class="container py-4">
-
-    <div class="d-flex justify-content-between align-items-center mb-4">
+<div class="container">
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
         <div>
             <h2 class="mb-1">My Support Tickets</h2>
-            <p class="text-muted mb-0">
-                Track the progress of your support requests.
-            </p>
+            <p class="wc-subtitle mb-0">Track progress and inspect the full status history of your requests.</p>
         </div>
-
-        <a asp-action="Create" class="btn btn-primary">
-            + Create Ticket
-        </a>
+        <a asp-action="Create" class="btn btn-wc-primary">+ Create Ticket</a>
     </div>
 
     @if (TempData["SuccessMessage"] is string successMessage)
     {
         <div class="alert alert-success alert-dismissible fade show">
             @successMessage
-            <button type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert">
-            </button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     }
 
-    @if (!Model.Any())
-    {
-        <div class="card shadow-sm">
-            <div class="card-body text-center py-5">
-                <h5>No support tickets yet</h5>
-                <p class="text-muted">
-                    You haven't submitted any support requests.
-                </p>
+    <!-- Filter Bar -->
+    <div class="wc-card mb-4">
+        <div class="card-body">
+            <form method="get" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold mb-1">Search</label>
+                    <input type="text" name="Search" value="@Model.Filter.Search" class="form-control form-control-sm"
+                           placeholder="Ticket number or subject..." />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Status</label>
+                    <select name="Status" class="form-select form-select-sm">
+                        <option value="">All Statuses</option>
+                        @foreach (var s in Enum.GetValues<TicketStatus>())
+                        {
+                            <option value="@s" selected="@(Model.Filter.Status == s)">@s</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Priority</label>
+                    <select name="Priority" class="form-select form-select-sm">
+                        <option value="">All Priorities</option>
+                        @foreach (var p in Enum.GetValues<TicketPriority>())
+                        {
+                            <option value="@p" selected="@(Model.Filter.Priority == p)">@p</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-wc-primary flex-grow-1">Filter</button>
+                    <a asp-action="MyTickets" class="btn btn-sm btn-outline-secondary">Reset</a>
+                </div>
+            </form>
+        </div>
+    </div>
 
-                <a asp-action="Create" class="btn btn-primary">
-                    Create Your First Ticket
-                </a>
+    @if (!Model.Tickets.Items.Any())
+    {
+        <div class="wc-card">
+            <div class="wc-empty-state">
+                <h5 class="fw-bold" style="color: var(--wc-espresso);">No matching support tickets</h5>
+                <p class="mb-3">You haven't submitted any matching requests yet.</p>
+                <a asp-action="Create" class="btn btn-wc-primary">Create Your First Ticket</a>
             </div>
         </div>
     }
     else
     {
-        <div class="card shadow-sm">
+        <div class="wc-card">
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light">
+                <table class="table wc-table table-hover align-middle mb-0">
+                    <thead>
                         <tr>
-                            <th>Ticket Number</th>
-                            <th>Subject</th>
+                            <th>Ticket</th>
                             <th>Category</th>
                             <th>Priority</th>
                             <th>Status</th>
-                            <th>Date Created</th>
+                            <th>Created (UTC)</th>
+                            <th class="text-end">Action</th>
                         </tr>
                     </thead>
-
                     <tbody>
-                        @foreach (var ticket in Model)
+                        @foreach (var ticket in Model.Tickets.Items)
                         {
                             <tr>
                                 <td>
-                                    <strong>@ticket.TicketNumber</strong>
+                                    <strong style="color: var(--wc-espresso);">@ticket.TicketNumber</strong>
+                                    <div class="small text-muted">@ticket.Subject</div>
                                 </td>
-                                <td>@ticket.Subject</td>
                                 <td>@ticket.Category</td>
-                                <td>@ticket.Priority</td>
-                                <td>
-                                    <span class="badge bg-secondary">
-                                        @ticket.Status
-                                    </span>
-                                </td>
-                                <td>
-                                    @ticket.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")
+                                <td><span class="wc-badge @PriorityBadge(ticket.Priority)">@ticket.Priority</span></td>
+                                <td><span class="wc-badge @StatusBadge(ticket.Status)">@ticket.Status</span></td>
+                                <td class="small text-muted">@ticket.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")</td>
+                                <td class="text-end">
+                                    <a asp-action="Details" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-primary">
+                                        Status History
+                                    </a>
                                 </td>
                             </tr>
                         }
                     </tbody>
                 </table>
             </div>
+
+            @if (Model.Tickets.TotalPages > 1)
+            {
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                    <small class="text-muted">
+                        Page @Model.Tickets.Page of @Model.Tickets.TotalPages (@Model.Tickets.TotalCount total)
+                    </small>
+                    <ul class="pagination pagination-sm mb-0">
+                        <li class="page-item @(Model.Tickets.HasPrevious ? "" : "disabled")">
+                            <a class="page-link" asp-action="MyTickets"
+                               asp-route-Page="@(Model.Tickets.Page - 1)"
+                               asp-route-Status="@Model.Filter.Status"
+                               asp-route-Priority="@Model.Filter.Priority"
+                               asp-route-Search="@Model.Filter.Search">Previous</a>
+                        </li>
+                        <li class="page-item @(Model.Tickets.HasNext ? "" : "disabled")">
+                            <a class="page-link" asp-action="MyTickets"
+                               asp-route-Page="@(Model.Tickets.Page + 1)"
+                               asp-route-Status="@Model.Filter.Status"
+                               asp-route-Priority="@Model.Filter.Priority"
+                               asp-route-Search="@Model.Filter.Search">Next</a>
+                        </li>
+                    </ul>
+                </div>
+            }
         </div>
     }
-
 </div>

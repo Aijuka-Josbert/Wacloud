@@ -1,136 +1,238 @@
-@model List<Wacloud.Models.ViewModels.SupervisorTicketListItemViewModel>
+@model Wacloud.Models.ViewModels.PagedTicketsViewModel
+@using Wacloud.Core.Enums
 
 @{
-    ViewData["Title"] = "Supervisor Workspace";
+    ViewData["Title"] = "Call Center Operations & SLA";
+    string StatusBadge(TicketStatus s) => $"badge-status-{s.ToString().ToLowerInvariant()}";
+    string PriorityBadge(TicketPriority p) => $"badge-priority-{p.ToString().ToLowerInvariant()}";
 }
 
-<div class="container py-4">
-
-    <div class="mb-4">
-        <h2>Supervisor Workspace</h2>
-        <p class="text-muted">Monitor and manage support tickets.</p>
+<div class="container">
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+            <h2 class="mb-1">Operations &amp; SLA Command Center</h2>
+            <p class="wc-subtitle mb-0">Monitor all call center tickets, manage agent assignments, and act on SLA breaches.</p>
+        </div>
+        <div class="d-flex gap-2 flex-wrap">
+            <a asp-action="Index" asp-route-OnlyOverdue="true" class="btn btn-wc-maroon btn-sm">
+                View Overdue (@Model.OverdueCount)
+            </a>
+            <a asp-action="Index" asp-route-AssignedAgentId="unassigned" class="btn btn-wc-cyan btn-sm">
+                View Unassigned (@Model.UnassignedCount)
+            </a>
+        </div>
     </div>
 
+    @if (TempData["SuccessMessage"] is string success)
+    {
+        <div class="alert alert-success alert-dismissible fade show">@success<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    }
+    @if (TempData["ErrorMessage"] is string error)
+    {
+        <div class="alert alert-danger alert-dismissible fade show">@error<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    }
+
+    <!-- KPI Row -->
     <div class="row g-3 mb-4">
-
-        <div class="col-md-4">
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <h6 class="text-muted">Total Tickets</h6>
-                    <h3>@Model.Count</h3>
-                </div>
+        <div class="col-6 col-md-3">
+            <div class="wc-kpi-card kpi-royal">
+                <div class="wc-kpi-label">Total Tickets</div>
+                <div class="wc-kpi-value mt-1">@Model.TotalCount</div>
             </div>
         </div>
-
-        <div class="col-md-4">
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <h6 class="text-muted">Unassigned Tickets</h6>
-                    <h3>@Model.Count(t => t.AssignedAgentName == null)</h3>
-                </div>
+        <div class="col-6 col-md-3">
+            <div class="wc-kpi-card">
+                <div class="wc-kpi-label">Unassigned</div>
+                <div class="wc-kpi-value mt-1">@Model.UnassignedCount</div>
             </div>
         </div>
-
-        <div class="col-md-4">
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <h6 class="text-muted">Overdue Tickets</h6>
-                    <h3>
-                        @Model.Count(t =>
-                            t.IsResponseOverdue || t.IsResolutionOverdue)
-                    </h3>
-                </div>
+        <div class="col-6 col-md-3">
+            <div class="wc-kpi-card kpi-amber">
+                <div class="wc-kpi-label">Approaching SLA</div>
+                <div class="wc-kpi-value mt-1">@Model.ApproachingSlaCount</div>
             </div>
         </div>
-
+        <div class="col-6 col-md-3">
+            <div class="wc-kpi-card kpi-maroon">
+                <div class="wc-kpi-label">Overdue SLA</div>
+                <div class="wc-kpi-value mt-1">@Model.OverdueCount</div>
+            </div>
+        </div>
     </div>
 
-    <div class="card shadow-sm">
-        <div class="card-header">
-            <h5 class="mb-0">All Support Tickets</h5>
+    <!-- Server-Side Filter Bar -->
+    <div class="wc-card mb-4">
+        <div class="card-body">
+            <form method="get" class="row g-2 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Search</label>
+                    <input type="text" name="Search" value="@Model.Filter.Search" class="form-control form-control-sm"
+                           placeholder="Ticket #, subject, phone..." />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Status</label>
+                    <select name="Status" class="form-select form-select-sm">
+                        <option value="">All Statuses</option>
+                        @foreach (var s in Enum.GetValues<TicketStatus>())
+                        {
+                            <option value="@s" selected="@(Model.Filter.Status == s)">@s</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Priority</label>
+                    <select name="Priority" class="form-select form-select-sm">
+                        <option value="">All Priorities</option>
+                        @foreach (var p in Enum.GetValues<TicketPriority>())
+                        {
+                            <option value="@p" selected="@(Model.Filter.Priority == p)">@p</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label small fw-semibold mb-1">Category</label>
+                    <select name="Category" class="form-select form-select-sm">
+                        <option value="">All Categories</option>
+                        @foreach (var c in Model.Categories)
+                        {
+                            <option value="@c" selected="@(Model.Filter.Category == c)">@c</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold mb-1">Assigned Agent</label>
+                    <select name="AssignedAgentId" class="form-select form-select-sm">
+                        <option value="">All Agents</option>
+                        <option value="unassigned" selected="@(Model.Filter.AssignedAgentId == "unassigned")">Unassigned Only</option>
+                        @foreach (var agent in Model.Agents.Where(a => !string.IsNullOrEmpty(a.Value)))
+                        {
+                            <option value="@agent.Value" selected="@(Model.Filter.AssignedAgentId == agent.Value)">@agent.Text</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex align-items-center pt-2">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="OnlyOverdue" name="OnlyOverdue" value="true"
+                               checked="@(Model.Filter.OnlyOverdue == true)" />
+                        <label class="form-check-label small fw-semibold" for="OnlyOverdue">Overdue SLA Only</label>
+                    </div>
+                </div>
+                <div class="col-md-9 d-flex justify-content-end gap-2 pt-2">
+                    <button type="submit" class="btn btn-sm btn-wc-primary px-4">Apply Filters</button>
+                    <a asp-action="Index" class="btn btn-sm btn-outline-secondary">Reset</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="wc-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>All Support Tickets (@Model.Tickets.TotalCount)</span>
+            <span class="small text-muted">Page @Model.Tickets.Page of @Model.Tickets.TotalPages</span>
         </div>
 
-        <div class="card-body table-responsive">
-
-            <table class="table table-hover align-middle">
-
+        <div class="table-responsive">
+            <table class="table wc-table table-hover align-middle mb-0">
                 <thead>
                     <tr>
                         <th>Ticket</th>
                         <th>Customer</th>
+                        <th>Category</th>
                         <th>Assigned Agent</th>
                         <th>Priority</th>
                         <th>Status</th>
                         <th>SLA</th>
-                        <th>Action</th>
+                        <th class="text-end">Actions</th>
                     </tr>
                 </thead>
-
                 <tbody>
-
-                    @foreach (var ticket in Model)
+                    @foreach (var ticket in Model.Tickets.Items)
                     {
                         <tr>
                             <td>
-                                <strong>@ticket.TicketNumber</strong>
-                                <div class="small text-muted">
-                                    @ticket.Subject
-                                </div>
+                                <strong style="color: var(--wc-espresso);">@ticket.TicketNumber</strong>
+                                <div class="small text-muted">@ticket.Subject</div>
                             </td>
-
                             <td>@ticket.CustomerName</td>
-
+                            <td>@ticket.Category</td>
                             <td>
-                                @(ticket.AssignedAgentName ?? "Unassigned")
+                                @if (string.IsNullOrWhiteSpace(ticket.AssignedAgentName))
+                                {
+                                    <span class="text-muted fst-italic">Unassigned</span>
+                                }
+                                else
+                                {
+                                    @ticket.AssignedAgentName
+                                }
                             </td>
-
-                            <td>@ticket.Priority</td>
-
-                            <td>@ticket.Status</td>
-
+                            <td><span class="wc-badge @PriorityBadge(ticket.Priority)">@ticket.Priority</span></td>
+                            <td><span class="wc-badge @StatusBadge(ticket.Status)">@ticket.Status</span></td>
                             <td>
                                 @if (ticket.IsResponseOverdue)
                                 {
-                                    <span class="badge bg-danger">
-                                        Response overdue
-                                    </span>
+                                    <span class="wc-badge badge-sla-overdue d-inline-block mb-1">Response Overdue</span>
                                 }
-
                                 @if (ticket.IsResolutionOverdue)
                                 {
-                                    <span class="badge bg-danger">
-                                        Resolution overdue
-                                    </span>
+                                    <span class="wc-badge badge-sla-overdue d-inline-block">Resolution Overdue</span>
                                 }
-
-                                @if (!ticket.IsResponseOverdue &&
-                                     !ticket.IsResolutionOverdue)
+                                @if (!ticket.IsResponseOverdue && !ticket.IsResolutionOverdue && ticket.IsApproachingSla)
                                 {
-                                    <span class="badge bg-success">
-                                        Within SLA
-                                    </span>
+                                    <span class="wc-badge badge-sla-warn">Approaching SLA</span>
+                                }
+                                @if (!ticket.IsResponseOverdue && !ticket.IsResolutionOverdue && !ticket.IsApproachingSla)
+                                {
+                                    <span class="wc-badge badge-sla-ok">Within SLA</span>
                                 }
                             </td>
-                            <td>
-                                <a asp-action="Assign" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-primary">
-                                    Assign / Reassign
-                                </a>
+                            <td class="text-end text-nowrap">
+                                <a asp-action="Details" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-secondary">Inspect</a>
+                                @if (ticket.Status != TicketStatus.Closed)
+                                {
+                                    <a asp-action="Assign" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-primary">Assign</a>
+                                }
                             </td>
                         </tr>
                     }
-
                 </tbody>
-
             </table>
-
-            @if (!Model.Any())
-            {
-                <p class="text-muted text-center mb-0">
-                    No support tickets found.
-                </p>
-            }
-
         </div>
-    </div>
 
+        @if (!Model.Tickets.Items.Any())
+        {
+            <div class="wc-empty-state">
+                <h6 class="fw-bold" style="color: var(--wc-espresso);">No tickets match the current filter</h6>
+                <p class="small mb-0">Try resetting the filters to view all tickets.</p>
+            </div>
+        }
+
+        @if (Model.Tickets.TotalPages > 1)
+        {
+            <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+                <small class="text-muted">Showing page @Model.Tickets.Page of @Model.Tickets.TotalPages</small>
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item @(Model.Tickets.HasPrevious ? "" : "disabled")">
+                        <a class="page-link" asp-action="Index"
+                           asp-route-Page="@(Model.Tickets.Page - 1)"
+                           asp-route-Status="@Model.Filter.Status"
+                           asp-route-Priority="@Model.Filter.Priority"
+                           asp-route-Category="@Model.Filter.Category"
+                           asp-route-AssignedAgentId="@Model.Filter.AssignedAgentId"
+                           asp-route-OnlyOverdue="@Model.Filter.OnlyOverdue"
+                           asp-route-Search="@Model.Filter.Search">Previous</a>
+                    </li>
+                    <li class="page-item @(Model.Tickets.HasNext ? "" : "disabled")">
+                        <a class="page-link" asp-action="Index"
+                           asp-route-Page="@(Model.Tickets.Page + 1)"
+                           asp-route-Status="@Model.Filter.Status"
+                           asp-route-Priority="@Model.Filter.Priority"
+                           asp-route-Category="@Model.Filter.Category"
+                           asp-route-AssignedAgentId="@Model.Filter.AssignedAgentId"
+                           asp-route-OnlyOverdue="@Model.Filter.OnlyOverdue"
+                           asp-route-Search="@Model.Filter.Search">Next</a>
+                    </li>
+                </ul>
+            </div>
+        }
+    </div>
 </div>

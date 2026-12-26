@@ -1,0 +1,71 @@
+@model Wacloud.Models.ViewModels.CreateUserViewModel
+@using Wacloud.Core.Enums
+
+@{
+    ViewData["Title"] = "Create User Account";
+}
+
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-lg-6">
+            <div class="wc-page-header d-flex justify-content-between align-items-center">
+                <div>
+                    <h2 class="mb-1">Create User Account</h2>
+                    <p class="wc-subtitle mb-0">New users are required to change their temporary password on first sign-in.</p>
+                </div>
+                <a asp-action="Users" class="btn btn-outline-secondary">Back</a>
+            </div>
+
+            <div class="wc-card">
+                <div class="card-body p-4">
+                    <form asp-action="CreateUser" method="post">
+                        @Html.AntiForgeryToken()
+
+                        <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
+
+                        <div class="mb-3">
+                            <label asp-for="FullName" class="form-label fw-semibold"></label>
+                            <input asp-for="FullName" class="form-control" placeholder="e.g., Jane Namukasa" />
+                            <span asp-validation-for="FullName" class="text-danger small"></span>
+                        </div>
+
+                        <div class="mb-3">
+                            <label asp-for="Email" class="form-label fw-semibold"></label>
+                            <input asp-for="Email" class="form-control" placeholder="user@wacloud.local" />
+                            <span asp-validation-for="Email" class="text-danger small"></span>
+                        </div>
+
+                        <div class="mb-3">
+                            <label asp-for="Role" class="form-label fw-semibold"></label>
+                            <select asp-for="Role" class="form-select">
+                                @foreach (var role in Enum.GetNames<UserRole>())
+                                {
+                                    <option value="@role">@role</option>
+                                }
+                            </select>
+                            <span asp-validation-for="Role" class="text-danger small"></span>
+                        </div>
+
+                        <div class="mb-4">
+                            <label asp-for="TemporaryPassword" class="form-label fw-semibold"></label>
+                            <input asp-for="TemporaryPassword" class="form-control" autocomplete="new-password" />
+                            <div class="form-text">Minimum 8 chars with uppercase, lowercase, digit, and special character.</div>
+                            <span asp-validation-for="TemporaryPassword" class="text-danger small"></span>
+                        </div>
+
+                        <div class="d-flex justify-content-between">
+                            <a asp-action="Users" class="btn btn-outline-secondary">Cancel</a>
+                            <button type="submit" class="btn btn-wc-primary" data-loading-text="Creating account...">
+                                Create Account
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

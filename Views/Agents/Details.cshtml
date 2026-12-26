@@ -1,322 +1,262 @@
-@model Wacloud.Models.ViewModels.AgentTicketDetailsViewModel
+@model Wacloud.Core.Interfaces.TicketDetailDto
+@using Wacloud.Core.Enums
 
 @{
-    ViewData["Title"] = "Ticket Details";
+    ViewData["Title"] = $"Manage {Model.TicketNumber}";
+    var allowedTransitions = ViewData["AllowedTransitions"] as IReadOnlyList<TicketStatus> ?? Array.Empty<TicketStatus>();
+    string StatusBadge(TicketStatus s) => $"badge-status-{s.ToString().ToLowerInvariant()}";
+    string PriorityBadge(TicketPriority p) => $"badge-priority-{p.ToString().ToLowerInvariant()}";
+    var higherPriorities = Enum.GetValues<TicketPriority>().Where(p => p > Model.Priority).ToList();
 }
 
-<div class="container py-4">
-
+<div class="container">
     @if (TempData["SuccessMessage"] is string success)
     {
-        <div class="alert alert-success">@success</div>
+        <div class="alert alert-success alert-dismissible fade show">@success<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     }
-
     @if (TempData["ErrorMessage"] is string error)
     {
-        <div class="alert alert-warning">@error</div>
+        <div class="alert alert-warning alert-dismissible fade show">@error<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     }
 
-    <!-- PAGE HEADER -->
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
         <div>
-            <h2>Ticket Details</h2>
-            <p class="text-muted mb-0">@Model.TicketNumber</p>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h2 class="mb-0">@Model.TicketNumber</h2>
+                <span class="wc-badge @StatusBadge(Model.Status)">@Model.Status</span>
+                <span class="wc-badge @PriorityBadge(Model.Priority)">@Model.Priority</span>
+                @if (Model.IsOverdue && Model.Status != TicketStatus.Closed)
+                {
+                    <span class="wc-badge badge-sla-overdue">SLA Overdue</span>
+                }
+                else if (Model.IsApproachingSla)
+                {
+                    <span class="wc-badge badge-sla-warn">Approaching SLA</span>
+                }
+            </div>
+            <p class="wc-subtitle mb-0 mt-1">@Model.Subject</p>
         </div>
-
-        <a asp-action="MyTickets" class="btn btn-outline-secondary">
-            Back to My Tickets
-        </a>
+        <a asp-action="MyTickets" class="btn btn-outline-secondary">Back to My Tickets</a>
     </div>
 
     <div class="row g-4">
-
         <div class="col-lg-8">
-
-            <!-- TICKET INFORMATION -->
-            <div class="card shadow-sm mb-4">
+            <div class="wc-card mb-4">
+                <div class="card-header">Issue Overview &bull; @Model.Category</div>
                 <div class="card-body p-4">
-
-                    <div class="d-flex justify-content-between mb-3">
-                        <h4>@Model.Subject</h4>
-                        <span class="badge bg-primary">@Model.Status</span>
-                    </div>
-
-                    <p class="text-muted">
-                        @Model.Category |
-                        @Model.Priority Priority
-                    </p>
-
-                    <hr />
-
-                    <h6>Issue Description</h6>
-                    <p style="white-space: pre-wrap">@Model.Description</p>
-
+                    <p class="mb-0" style="white-space: pre-wrap;">@Model.Description</p>
                 </div>
             </div>
 
-            <!-- UPDATE TICKET STATUS -->
-            @if (Model.Status == Wacloud.Core.Enums.TicketStatus.InProgress ||
-                 Model.Status == Wacloud.Core.Enums.TicketStatus.Pending)
+            @if (allowedTransitions.Any())
             {
-                <div class="card shadow-sm mb-4">
+                <div class="wc-card mb-4">
+                    <div class="card-header">Update Ticket Status</div>
                     <div class="card-body p-4">
-
-                        <h5 class="mb-3">Update Ticket Status</h5>
-
                         <form asp-action="UpdateStatus" method="post">
-
                             @Html.AntiForgeryToken()
-
                             <input type="hidden" name="TicketId" value="@Model.Id" />
 
                             <div class="mb-3">
-                                <label class="form-label">New Status</label>
-
+                                <label class="form-label fw-semibold">Next Status</label>
                                 <select name="NewStatus" class="form-select" required>
-                                    @if (Model.Status == Wacloud.Core.Enums.TicketStatus.InProgress)
+                                    @foreach (var next in allowedTransitions)
                                     {
-                                        <option value="3">Pending</option>
-                                        <option value="4">Resolved</option>
-                                    }
-                                    else
-                                    {
-                                        <option value="2">InProgress</option>
-                                        <option value="4">Resolved</option>
+                                        <option value="@((int)next)">@next</option>
                                     }
                                 </select>
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label">Reason for status change</label>
-
+                                <label class="form-label fw-semibold">Reason for Status Change</label>
                                 <textarea name="Reason" class="form-control" rows="3" minlength="5" maxlength="500" required
-                                          placeholder="Explain why the status is changing..."></textarea>
+                                          placeholder="Describe action taken or reason for escalation/resolution..."></textarea>
                             </div>
 
-                            <button type="submit" class="btn btn-primary">
+                            <button type="submit" class="btn btn-wc-primary" data-loading-text="Updating status...">
                                 Update Status
                             </button>
-
                         </form>
                     </div>
                 </div>
             }
 
-            <!-- LOG CUSTOMER INTERACTION -->
-            @if (Model.Status != Wacloud.Core.Enums.TicketStatus.Closed)
+            @if (Model.Status != TicketStatus.Closed)
             {
-                <div class="card shadow-sm mb-4">
-                    <div class="card-header">
-                        <h5 class="mb-0">Log Customer Interaction</h5>
-                    </div>
-
-                    <div class="card-body">
-
+                <div class="wc-card mb-4">
+                    <div class="card-header">Log Call / Customer Interaction</div>
+                    <div class="card-body p-4">
                         <form asp-controller="Agents" asp-action="LogInteraction" method="post">
-
                             @Html.AntiForgeryToken()
-
                             <input type="hidden" name="TicketId" value="@Model.Id" />
 
-                            <div class="mb-3">
-                                <label class="form-label">Communication Channel</label>
-
-                                <select name="Channel" class="form-select" required>
-                                    <option value="">Select channel</option>
-                                    <option value="Phone">Phone</option>
-                                    <option value="Email">Email</option>
-                                    <option value="Chat">Chat</option>
-                                </select>
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold">Channel</label>
+                                    <select name="Channel" class="form-select" required>
+                                        <option value="">Select channel</option>
+                                        <option value="Inbound Call">Inbound Call</option>
+                                        <option value="Outbound Callback">Outbound Callback</option>
+                                        <option value="Email">Email</option>
+                                        <option value="Chat">Chat</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold">Duration (minutes)</label>
+                                    <input type="number" name="DurationMinutes" class="form-control" min="0" max="1440" placeholder="Optional" />
+                                </div>
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label">Interaction Notes</label>
-
+                                <label class="form-label fw-semibold">Call / Interaction Notes</label>
                                 <textarea name="Notes" class="form-control" rows="3" minlength="5" maxlength="2000" required
-                                          placeholder="What did the customer report or discuss?"></textarea>
+                                          placeholder="Summarize customer call, troubleshooting steps, and agreements..."></textarea>
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label">Outcome</label>
-
+                                <label class="form-label fw-semibold">Outcome</label>
                                 <input type="text" name="Outcome" class="form-control" minlength="2" maxlength="500"
-                                       required placeholder="What was the outcome?" />
+                                       required placeholder="e.g., Callback scheduled / Resolved on call / Escalated to Tier-2" />
                             </div>
 
-                            <div class="mb-3">
-                                <label class="form-label">Duration (minutes)</label>
-
-                                <input type="number" name="DurationMinutes" class="form-control" min="0" max="1440"
-                                       placeholder="Optional" />
-                            </div>
-
-                            <button type="submit" class="btn btn-primary">
-                                Save Interaction
+                            <button type="submit" class="btn btn-wc-cyan" data-loading-text="Saving interaction...">
+                                Save Interaction Log
                             </button>
-
                         </form>
                     </div>
                 </div>
             }
 
-            <!-- INTERACTION HISTORY -->
-            <div class="card shadow-sm mb-4">
-                <div class="card-header">
-                    <h5 class="mb-0">Interaction History</h5>
-                </div>
-
-                <div class="card-body">
-
-                    @if (Model.Interactions.Any())
+            <div class="wc-card mb-4">
+                <div class="card-header">Call &amp; Interaction History (@Model.Interactions.Count)</div>
+                <div class="card-body p-4">
+                    @if (!Model.Interactions.Any())
+                    {
+                        <p class="text-muted mb-0">No interactions have been logged yet.</p>
+                    }
+                    else
                     {
                         @foreach (var interaction in Model.Interactions)
                         {
                             <div class="border-bottom pb-3 mb-3">
-
-                                <div class="d-flex justify-content-between">
-                                    <strong>@interaction.Channel</strong>
-
-                                    <small class="text-muted">
-                                        @interaction.CreatedAtUtc.ToString("dd MMM yyyy HH:mm") UTC
-                                    </small>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong style="color: var(--wc-ocean);">@interaction.Channel</strong>
+                                    <small class="text-muted">@interaction.CreatedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</small>
                                 </div>
-
                                 <p class="mb-1">@interaction.Notes</p>
-
-                                <p class="mb-1">
-                                    <strong>Outcome:</strong> @interaction.Outcome
-                                </p>
-
+                                <p class="mb-1 small"><strong>Outcome:</strong> @interaction.Outcome</p>
                                 <small class="text-muted">
                                     Agent: @interaction.AgentName
-
                                     @if (interaction.DurationMinutes.HasValue)
                                     {
-                                        <span>
-                                            | Duration: @interaction.DurationMinutes minutes
-                                        </span>
+                                        <span> &bull; Duration: @interaction.DurationMinutes min</span>
                                     }
                                 </small>
-
                             </div>
                         }
                     }
-                    else
-                    {
-                        <p class="text-muted mb-0">
-                            No interactions have been logged yet.
-                        </p>
-                    }
-
                 </div>
             </div>
 
-            <!-- STATUS HISTORY -->
-            <div class="card shadow-sm mb-4">
+            <div class="wc-card">
+                <div class="card-header">Status History</div>
                 <div class="card-body p-4">
-
-                    <h5 class="mb-3">Status History</h5>
-
                     @if (!Model.History.Any())
                     {
-                        <p class="text-muted">No status history available.</p>
+                        <p class="text-muted mb-0">No status history recorded.</p>
                     }
                     else
                     {
                         @foreach (var item in Model.History)
                         {
-                            <div class="border-start border-3 ps-3 mb-4">
-
-                                <strong>
+                            <div class="wc-timeline-item">
+                                <div class="fw-bold" style="color: var(--wc-espresso);">
                                     @if (item.OldStatus.HasValue)
                                     {
-                                        @item.OldStatus
-                                        <text> → </text>
+                                        <span>@item.OldStatus &rarr; </span>
                                     }
-
                                     @item.NewStatus
-                                </strong>
-
-                                <div class="text-muted small">
-                                    @item.ChangedAtUtc.ToString("dd MMM yyyy HH:mm") UTC
                                 </div>
-
-                                <div class="small">
-                                    By: @item.ChangedBy
+                                <div class="small text-muted">
+                                    @item.ChangedAtUtc.ToString("dd MMM yyyy HH:mm") UTC &bull; By @item.ChangedByName
                                 </div>
-
                                 @if (!string.IsNullOrWhiteSpace(item.Reason))
                                 {
-                                    <p class="mb-0 mt-1">@item.Reason</p>
+                                    <p class="mb-0 mt-1 small">@item.Reason</p>
                                 }
-
                             </div>
                         }
                     }
-
                 </div>
             </div>
-
         </div>
 
-        <!-- SIDEBAR -->
         <div class="col-lg-4">
-
-            <!-- CUSTOMER INFORMATION -->
-            <div class="card shadow-sm mb-4">
+            <div class="wc-card mb-4">
+                <div class="card-header">Customer Information</div>
                 <div class="card-body">
-
-                    <h5 class="mb-3">Customer Information</h5>
-
-                    <p>
-                        <strong>Name</strong><br />
-                        @Model.CustomerName
-                    </p>
-
-                    <p>
-                        <strong>Email</strong><br />
-                        @Model.CustomerEmail
-                    </p>
-
-                    <p>
-                        <strong>Phone</strong><br />
-                        @Model.CustomerPhone
-                    </p>
-
-                    <p>
-                        <strong>Reference</strong><br />
-                        @Model.CustomerReference
-                    </p>
-
+                    <p class="mb-2"><strong>Name:</strong><br />@Model.CustomerName</p>
+                    <p class="mb-2"><strong>Email:</strong><br />@Model.CustomerEmail</p>
+                    <p class="mb-2"><strong>Phone:</strong><br />@(string.IsNullOrWhiteSpace(Model.CustomerPhone) ? "-" : Model.CustomerPhone)</p>
+                    <p class="mb-0"><strong>Reference:</strong><br />@(string.IsNullOrWhiteSpace(Model.CustomerReference) ? "-" : Model.CustomerReference)</p>
                 </div>
             </div>
 
-            <!-- SLA INFORMATION -->
-            <div class="card shadow-sm">
+            <div class="wc-card mb-4">
+                <div class="card-header">SLA Deadlines (UTC)</div>
                 <div class="card-body">
-
-                    <h5 class="mb-3">SLA Information</h5>
-
-                    <p>
-                        <strong>Created</strong><br />
-                        @Model.CreatedAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                    <p class="mb-2"><strong>Created:</strong><br />@Model.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                    <p class="mb-2">
+                        <strong>Response Due:</strong><br />
+                        @Model.ResponseDueAtUtc.ToString("dd MMM yyyy HH:mm")
+                        @if (Model.IsResponseOverdue)
+                        {
+                            <span class="wc-badge badge-sla-overdue ms-1">Breached</span>
+                        }
                     </p>
-
-                    <p>
-                        <strong>Response Deadline</strong><br />
-                        @Model.ResponseDueAtUtc.ToString("dd MMM yyyy HH:mm") UTC
-                    </p>
-
                     <p class="mb-0">
-                        <strong>Resolution Deadline</strong><br />
-                        @Model.ResolutionDueAtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                        <strong>Resolution Due:</strong><br />
+                        @Model.ResolutionDueAtUtc.ToString("dd MMM yyyy HH:mm")
+                        @if (Model.IsResolutionOverdue)
+                        {
+                            <span class="wc-badge badge-sla-overdue ms-1">Breached</span>
+                        }
                     </p>
-
                 </div>
             </div>
 
+            @if (Model.Status != TicketStatus.Closed && higherPriorities.Any())
+            {
+                <div class="wc-card">
+                    <div class="card-header" style="color: var(--wc-burgundy);">Escalate Priority</div>
+                    <div class="card-body">
+                        <form asp-action="EscalatePriority" method="post">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="TicketId" value="@Model.Id" />
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">New Priority</label>
+                                <select name="NewPriority" class="form-select form-select-sm" required>
+                                    @foreach (var p in higherPriorities)
+                                    {
+                                        <option value="@((int)p)">@p</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Escalation Reason</label>
+                                <textarea name="Reason" class="form-control form-control-sm" rows="2" minlength="5" maxlength="500" required
+                                          placeholder="Explain business impact..."></textarea>
+                            </div>
+
+                            <button type="submit" class="btn btn-wc-maroon btn-sm w-100" data-loading-text="Escalating...">
+                                Escalate Priority
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            }
         </div>
-
     </div>
-
 </div>

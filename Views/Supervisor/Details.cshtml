@@ -1,0 +1,157 @@
+@model Wacloud.Core.Interfaces.TicketDetailDto
+@using Wacloud.Core.Enums
+
+@{
+    ViewData["Title"] = $"Inspect {Model.TicketNumber}";
+    string StatusBadge(TicketStatus s) => $"badge-status-{s.ToString().ToLowerInvariant()}";
+    string PriorityBadge(TicketPriority p) => $"badge-priority-{p.ToString().ToLowerInvariant()}";
+    var higherPriorities = Enum.GetValues<TicketPriority>().Where(p => p > Model.Priority).ToList();
+}
+
+<div class="container">
+    @if (TempData["SuccessMessage"] is string success)
+    {
+        <div class="alert alert-success alert-dismissible fade show">@success<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    }
+    @if (TempData["ErrorMessage"] is string error)
+    {
+        <div class="alert alert-danger alert-dismissible fade show">@error<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+    }
+
+    <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+        <div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h2 class="mb-0">@Model.TicketNumber</h2>
+                <span class="wc-badge @StatusBadge(Model.Status)">@Model.Status</span>
+                <span class="wc-badge @PriorityBadge(Model.Priority)">@Model.Priority</span>
+                @if (Model.IsOverdue && Model.Status != TicketStatus.Closed)
+                {
+                    <span class="wc-badge badge-sla-overdue">SLA Overdue</span>
+                }
+            </div>
+            <p class="wc-subtitle mb-0 mt-1">@Model.Subject</p>
+        </div>
+        <div class="d-flex gap-2">
+            @if (Model.Status != TicketStatus.Closed)
+            {
+                <a asp-action="Assign" asp-route-id="@Model.Id" class="btn btn-wc-primary">Assign / Reassign</a>
+            }
+            <a asp-action="Index" class="btn btn-outline-secondary">Back to Operations</a>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="wc-card mb-4">
+                <div class="card-header">Ticket Description &bull; @Model.Category</div>
+                <div class="card-body p-4">
+                    <p class="mb-0" style="white-space: pre-wrap;">@Model.Description</p>
+                </div>
+            </div>
+
+            <div class="wc-card mb-4">
+                <div class="card-header">Call &amp; Interaction Logs (@Model.Interactions.Count)</div>
+                <div class="card-body p-4">
+                    @if (!Model.Interactions.Any())
+                    {
+                        <p class="text-muted mb-0">No call logs recorded yet.</p>
+                    }
+                    else
+                    {
+                        @foreach (var interaction in Model.Interactions)
+                        {
+                            <div class="border-bottom pb-3 mb-3">
+                                <div class="d-flex justify-content-between">
+                                    <strong style="color: var(--wc-ocean);">@interaction.Channel</strong>
+                                    <small class="text-muted">@interaction.CreatedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</small>
+                                </div>
+                                <p class="mb-1">@interaction.Notes</p>
+                                <p class="mb-1 small"><strong>Outcome:</strong> @interaction.Outcome</p>
+                                <small class="text-muted">
+                                    Agent: @interaction.AgentName
+                                    @if (interaction.DurationMinutes.HasValue)
+                                    {
+                                        <span> &bull; @interaction.DurationMinutes min</span>
+                                    }
+                                </small>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+
+            <div class="wc-card">
+                <div class="card-header">Status Transition History</div>
+                <div class="card-body p-4">
+                    @foreach (var item in Model.History)
+                    {
+                        <div class="wc-timeline-item">
+                            <div class="fw-bold" style="color: var(--wc-espresso);">
+                                @(item.OldStatus.HasValue ? $"{item.OldStatus} → " : "")@item.NewStatus
+                            </div>
+                            <div class="small text-muted">@item.ChangedAtUtc.ToString("dd MMM yyyy HH:mm") UTC &bull; @item.ChangedByName</div>
+                            @if (!string.IsNullOrWhiteSpace(item.Reason))
+                            {
+                                <p class="mb-0 mt-1 small">@item.Reason</p>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="wc-card mb-4">
+                <div class="card-header">Assignment &amp; Customer</div>
+                <div class="card-body">
+                    <p class="mb-2"><strong>Assigned Agent:</strong><br />@(Model.AssignedAgentName ?? "Unassigned")</p>
+                    <p class="mb-2"><strong>Customer:</strong><br />@Model.CustomerName (@Model.CustomerEmail)</p>
+                    <p class="mb-2"><strong>Phone:</strong><br />@(string.IsNullOrWhiteSpace(Model.CustomerPhone) ? "-" : Model.CustomerPhone)</p>
+                    <p class="mb-0"><strong>Reference:</strong><br />@(string.IsNullOrWhiteSpace(Model.CustomerReference) ? "-" : Model.CustomerReference)</p>
+                </div>
+            </div>
+
+            <div class="wc-card mb-4">
+                <div class="card-header">SLA Tracking (UTC)</div>
+                <div class="card-body">
+                    <p class="mb-2"><strong>Created:</strong><br />@Model.CreatedAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                    <p class="mb-2"><strong>Response Due:</strong><br />@Model.ResponseDueAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                    <p class="mb-0"><strong>Resolution Due:</strong><br />@Model.ResolutionDueAtUtc.ToString("dd MMM yyyy HH:mm")</p>
+                </div>
+            </div>
+
+            @if (Model.Status != TicketStatus.Closed && higherPriorities.Any())
+            {
+                <div class="wc-card">
+                    <div class="card-header" style="color: var(--wc-burgundy);">Escalate Priority</div>
+                    <div class="card-body">
+                        <form asp-action="EscalatePriority" method="post">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="TicketId" value="@Model.Id" />
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Escalate To</label>
+                                <select name="NewPriority" class="form-select form-select-sm" required>
+                                    @foreach (var p in higherPriorities)
+                                    {
+                                        <option value="@((int)p)">@p</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold">Reason</label>
+                                <textarea name="Reason" class="form-control form-control-sm" rows="2" minlength="5" maxlength="500" required
+                                          placeholder="Justification for priority escalation..."></textarea>
+                            </div>
+
+                            <button type="submit" class="btn btn-wc-maroon btn-sm w-100" data-loading-text="Escalating...">
+                                Escalate Priority
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>

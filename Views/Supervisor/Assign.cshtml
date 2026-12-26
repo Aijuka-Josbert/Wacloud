@@ -1,49 +1,36 @@
- 
 @model Wacloud.Models.ViewModels.AssignTicketViewModel
 
 @{
     ViewData["Title"] = "Assign Ticket";
 }
 
-<div class="container mt-4">
+<div class="container">
     <div class="row justify-content-center">
         <div class="col-md-7 col-lg-6">
-            <div class="card shadow-sm">
-                <div class="card-header">
-                    <h4 class="mb-0">Assign / Reassign Ticket</h4>
-                </div>
+            <div class="wc-page-header">
+                <h2 class="mb-1">Assign / Reassign Ticket</h2>
+                <p class="wc-subtitle mb-0">@ViewData["TicketNumber"] &mdash; @ViewData["TicketSubject"]</p>
+            </div>
 
-                <div class="card-body">
+            <div class="wc-card">
+                <div class="card-body p-4">
                     <form asp-action="Assign" method="post">
                         @Html.AntiForgeryToken()
-
                         <input type="hidden" asp-for="TicketId" />
 
-                        <div asp-validation-summary="ModelOnly"
-                             class="text-danger mb-3"></div>
+                        <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
 
-                        <div class="mb-3">
-                            <label asp-for="AssignedAgentId"
-                                   class="form-label">Select Agent</label>
-
-                            <select asp-for="AssignedAgentId"
-                                    asp-items="Model.AvailableAgents"
-                                    class="form-select">
-                            </select>
-
-                            <span asp-validation-for="AssignedAgentId"
-                                  class="text-danger"></span>
+                        <div class="mb-4">
+                            <label asp-for="AssignedAgentId" class="form-label fw-semibold">Select Active Call Center Agent</label>
+                            <select asp-for="AssignedAgentId" asp-items="Model.AvailableAgents" class="form-select"></select>
+                            <span asp-validation-for="AssignedAgentId" class="text-danger small"></span>
                         </div>
 
-                        <div class="d-flex gap-2">
-                            <button type="submit" class="btn btn-primary">
+                        <div class="d-flex justify-content-between">
+                            <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+                            <button type="submit" class="btn btn-wc-primary" data-loading-text="Saving assignment...">
                                 Save Assignment
                             </button>
-
-                            <a asp-action="Index"
-                               class="btn btn-outline-secondary">
-                                Cancel
-                            </a>
                         </div>
                     </form>
                 </div>

@@ -50,3 +50,6 @@ desktop.ini
 *.db
 *.sqlite
 *.sqlite3
+
+# Personal study guide (kept local, never pushed)
+MY_APP_GUIDE.md

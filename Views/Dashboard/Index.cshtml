@@ -45,16 +45,12 @@
                 <a asp-controller="Agents" asp-action="Queue" class="btn btn-wc-primary">Open Queue (@Model.Metrics.UnassignedTickets)</a>
                 <a asp-controller="Agents" asp-action="MyTickets" class="btn btn-outline-primary">My Assigned Tickets</a>
             }
-            else if (Model.Role == "Supervisor")
-            {
-                <a asp-controller="Supervisor" asp-action="Index" class="btn btn-wc-primary">Manage Operations &amp; SLA</a>
-                <a asp-controller="Supervisor" asp-action="Index" asp-route-OnlyOverdue="true" class="btn btn-wc-maroon">
-                    Overdue Tickets (@Model.Metrics.OverdueTickets)
-                </a>
-            }
             else if (Model.Role == "Admin")
             {
-                <a asp-controller="Supervisor" asp-action="Index" class="btn btn-wc-primary">Operations &amp; SLA</a>
+                <a asp-controller="Admin" asp-action="Operations" class="btn btn-wc-primary">Operations &amp; SLA</a>
+                <a asp-controller="Admin" asp-action="Operations" asp-route-OnlyOverdue="true" class="btn btn-wc-maroon">
+                    Overdue (@Model.Metrics.OverdueTickets)
+                </a>
                 <a asp-controller="Admin" asp-action="Tickets" class="btn btn-outline-primary">Ticket Closure</a>
                 <a asp-controller="Admin" asp-action="AuditLogs" class="btn btn-wc-cyan">Audit Logs</a>
                 <a asp-controller="Admin" asp-action="Users" class="btn btn-outline-secondary">Users</a>
@@ -179,7 +175,7 @@
                                         }
                                         else
                                         {
-                                            <a asp-controller="Supervisor" asp-action="Details" asp-route-id="@t.Id" class="btn btn-sm btn-outline-primary">Inspect</a>
+                                            <a asp-controller="Admin" asp-action="TicketDetails" asp-route-id="@t.Id" class="btn btn-sm btn-outline-primary">Inspect</a>
                                         }
                                     </td>
                                 </tr>

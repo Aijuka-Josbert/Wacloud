@@ -9,11 +9,11 @@
 }
 
 <div class="container">
-    @if (TempData["SuccessMessage"] is string success)
+    @if (TempData["Success"] is string success)
     {
         <div class="alert alert-success alert-dismissible fade show">@success<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     }
-    @if (TempData["ErrorMessage"] is string error)
+    @if (TempData["Error"] is string error)
     {
         <div class="alert alert-danger alert-dismissible fade show">@error<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     }
@@ -31,12 +31,20 @@
             </div>
             <p class="wc-subtitle mb-0 mt-1">@Model.Subject</p>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap">
             @if (Model.Status != TicketStatus.Closed)
             {
-                <a asp-action="Assign" asp-route-id="@Model.Id" class="btn btn-wc-primary">Assign / Reassign</a>
+                <a asp-action="AssignTicket" asp-route-id="@Model.Id" class="btn btn-wc-primary">Assign / Reassign</a>
             }
-            <a asp-action="Index" class="btn btn-outline-secondary">Back to Operations</a>
+            <form asp-action="DeleteTicket" method="post" class="m-0"
+                  data-confirm="Permanently delete @Model.TicketNumber and its history? This will be recorded in the audit log.">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.Id" />
+                <button type="submit" class="btn btn-outline-danger" data-loading-text="Deleting...">
+                    Delete Ticket
+                </button>
+            </form>
+            <a asp-action="Operations" class="btn btn-outline-secondary">Back to Operations</a>
         </div>
     </div>
 

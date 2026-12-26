@@ -4,9 +4,8 @@
     var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
     var isCustomer = User.IsInRole(UserRole.Customer.ToString());
     var isAgent = User.IsInRole(UserRole.Agent.ToString());
-    var isSupervisor = User.IsInRole(UserRole.Supervisor.ToString());
     var isAdmin = User.IsInRole(UserRole.Admin.ToString());
-    var roleLabel = isAdmin ? "Admin" : isSupervisor ? "Supervisor" : isAgent ? "Agent" : isCustomer ? "Customer" : "User";
+    var roleLabel = isAdmin ? "Admin" : isAgent ? "Agent" : isCustomer ? "Customer" : "User";
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -67,16 +66,12 @@
                                 </li>
                             }
 
-                            @if (isSupervisor || isAdmin)
-                            {
-                                <li class="nav-item">
-                                    <a class="nav-link @(currentController == "Supervisor" ? "active" : "")"
-                                       asp-controller="Supervisor" asp-action="Index">Operations &amp; SLA</a>
-                                </li>
-                            }
-
                             @if (isAdmin)
                             {
+                                <li class="nav-item">
+                                    <a class="nav-link @(currentController == "Admin" && (currentAction == "Operations" || currentAction == "TicketDetails" || currentAction == "AssignTicket") ? "active" : "")"
+                                       asp-controller="Admin" asp-action="Operations">Operations &amp; SLA</a>
+                                </li>
                                 <li class="nav-item">
                                     <a class="nav-link @(currentController == "Admin" && currentAction == "Tickets" ? "active" : "")"
                                        asp-controller="Admin" asp-action="Tickets">Ticket Closure</a>

@@ -14,7 +14,7 @@
 
             <div class="wc-card">
                 <div class="card-body p-4">
-                    <form asp-action="Assign" method="post">
+                    <form asp-action="AssignTicket" method="post">
                         @Html.AntiForgeryToken()
                         <input type="hidden" asp-for="TicketId" />
 
@@ -27,7 +27,7 @@
                         </div>
 
                         <div class="d-flex justify-content-between">
-                            <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+                            <a asp-action="Operations" class="btn btn-outline-secondary">Cancel</a>
                             <button type="submit" class="btn btn-wc-primary" data-loading-text="Saving assignment...">
                                 Save Assignment
                             </button>

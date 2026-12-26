@@ -242,4 +242,58 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         Assert.Contains(ticket1Id.ToString(), auditJson);
         Assert.Contains(ticket2Id.ToString(), auditJson);
     }
+
+    [Fact]
+    public async Task AssignTicket_IsAdminOnlyAndRecordsAuditTrail()
+    {
+        var customer1Token = await LoginAndGetTokenAsync("customer1@wacloud.local", "WacloudCustomer1@2026");
+        var agent1Token = await LoginAndGetTokenAsync("agent1@wacloud.local", "WacloudAgent1@2026");
+        var adminToken = await LoginAndGetTokenAsync("admin@wacloud.local", "WacloudAdmin@2026");
+
+        var createResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Post, "/api/tickets", customer1Token, new
+        {
+            subject = "Admin assignment verification ticket",
+            description = "Verifying Admin-only assignment and reassignment with audit trail.",
+            category = "Technical",
+            priority = "High"
+        }));
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+        using var created = JsonDocument.Parse(await createResp.Content.ReadAsStringAsync());
+        var ticketId = created.RootElement.GetProperty("data").GetProperty("id").GetInt32();
+
+        // Lookup agent1 user ID via /api/auth/me
+        var meResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Get, "/api/auth/me", agent1Token));
+        meResp.EnsureSuccessStatusCode();
+        using var meDoc = JsonDocument.Parse(await meResp.Content.ReadAsStringAsync());
+        var agent1Id = meDoc.RootElement.GetProperty("id").GetString()!;
+
+        // Agent cannot assign tickets (403 Forbidden)
+        var agentAssignResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Put, $"/api/tickets/{ticketId}/assign", agent1Token, new
+        {
+            assignedAgentId = agent1Id
+        }));
+        Assert.Equal(HttpStatusCode.Forbidden, agentAssignResp.StatusCode);
+
+        // Admin assigns ticket to Agent 1 (200 OK)
+        var adminAssignResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Put, $"/api/tickets/{ticketId}/assign", adminToken, new
+        {
+            assignedAgentId = agent1Id
+        }));
+        Assert.Equal(HttpStatusCode.OK, adminAssignResp.StatusCode);
+
+        // Admin escalates priority High -> Critical (200 OK)
+        var adminEscalateResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Patch, $"/api/tickets/{ticketId}/escalate-priority", adminToken, new
+        {
+            newPriority = "Critical",
+            reason = "Escalated by Admin due to enterprise SLA tier."
+        }));
+        Assert.Equal(HttpStatusCode.OK, adminEscalateResp.StatusCode);
+
+        // Verify TicketAssigned and PriorityEscalated audit records exist
+        var auditResp = await _client.SendAsync(CreateAuthorizedRequest(HttpMethod.Get, $"/api/audit-logs?search={ticketId}&pageSize=20", adminToken));
+        Assert.Equal(HttpStatusCode.OK, auditResp.StatusCode);
+        var auditJson = await auditResp.Content.ReadAsStringAsync();
+        Assert.Contains("TicketAssigned", auditJson);
+        Assert.Contains("PriorityEscalated", auditJson);
+    }
 }

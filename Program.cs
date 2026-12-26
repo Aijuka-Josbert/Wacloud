@@ -114,7 +114,7 @@ builder.Services.ConfigureApplicationCookie(options =>
     };
 });
 
-// Authorization policies
+// Authorization policies (3-role RBAC: Customer, Agent, Admin)
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("CustomerOnly", policy =>
@@ -122,16 +122,6 @@ builder.Services.AddAuthorization(options =>
 
     options.AddPolicy("AgentOnly", policy =>
         policy.RequireRole(UserRole.Agent.ToString()));
-
-    options.AddPolicy("AgentOrSupervisor", policy =>
-        policy.RequireRole(
-            UserRole.Agent.ToString(),
-            UserRole.Supervisor.ToString()));
-
-    options.AddPolicy("SupervisorOrAdmin", policy =>
-        policy.RequireRole(
-            UserRole.Supervisor.ToString(),
-            UserRole.Admin.ToString()));
 
     options.AddPolicy("AdminOnly", policy =>
         policy.RequireRole(UserRole.Admin.ToString()));

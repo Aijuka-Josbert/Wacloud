@@ -52,12 +52,50 @@ public static class DbSeeder
         var seedUsers = new List<SeedUser>
         {
             new("WACLOUD Administrator", "admin@wacloud.local", UserRole.Admin.ToString(), "SeedUsers:AdminPassword", "WacloudAdmin@2026"),
-            new("WACLOUD Supervisor", "supervisor@wacloud.local", UserRole.Supervisor.ToString(), "SeedUsers:SupervisorPassword", "WacloudSupervisor@2026"),
             new("Agent One", "agent1@wacloud.local", UserRole.Agent.ToString(), "SeedUsers:Agent1Password", "WacloudAgent1@2026"),
             new("Agent Two", "agent2@wacloud.local", UserRole.Agent.ToString(), "SeedUsers:Agent2Password", "WacloudAgent2@2026"),
             new("Customer One", "customer1@wacloud.local", UserRole.Customer.ToString(), "SeedUsers:Customer1Password", "WacloudCustomer1@2026"),
             new("Customer Two", "customer2@wacloud.local", UserRole.Customer.ToString(), "SeedUsers:Customer2Password", "WacloudCustomer2@2026")
         };
+
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        // 2b. Safely retire any legacy Supervisor role / seed account from earlier local databases.
+        if (await roleManager.RoleExistsAsync("Supervisor"))
+        {
+            var legacyUsers = await userManager.GetUsersInRoleAsync("Supervisor");
+            foreach (var legacyUser in legacyUsers)
+            {
+                await userManager.RemoveFromRoleAsync(legacyUser, "Supervisor");
+
+                if (string.Equals(legacyUser.Email, "supervisor@wacloud.local", StringComparison.OrdinalIgnoreCase))
+                {
+                    var hasLinkedData =
+                        await db.Tickets.AnyAsync(t => t.CustomerId == legacyUser.Id || t.AssignedAgentId == legacyUser.Id) ||
+                        await db.TicketInteractions.AnyAsync(i => i.AgentId == legacyUser.Id) ||
+                        await db.TicketStatusHistories.AnyAsync(h => h.ChangedById == legacyUser.Id);
+
+                    if (!hasLinkedData)
+                    {
+                        await userManager.DeleteAsync(legacyUser);
+                    }
+                    else
+                    {
+                        await userManager.AddToRoleAsync(legacyUser, UserRole.Admin.ToString());
+                    }
+                }
+                else if (!await userManager.IsInRoleAsync(legacyUser, UserRole.Admin.ToString()))
+                {
+                    await userManager.AddToRoleAsync(legacyUser, UserRole.Admin.ToString());
+                }
+            }
+
+            var legacyRole = await roleManager.FindByNameAsync("Supervisor");
+            if (legacyRole is not null)
+            {
+                await roleManager.DeleteAsync(legacyRole);
+            }
+        }
 
         // 3. Create development accounts and assign roles.
         foreach (var seedUser in seedUsers)
@@ -105,8 +143,6 @@ public static class DbSeeder
         }
 
         // 4. Seed sample support tickets.
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-
         var customerOne = await userManager.FindByEmailAsync("customer1@wacloud.local");
         var customerTwo = await userManager.FindByEmailAsync("customer2@wacloud.local");
         var agentOne = await userManager.FindByEmailAsync("agent1@wacloud.local");

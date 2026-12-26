@@ -37,6 +37,133 @@ public class AdminController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> Operations(
+        [FromQuery] TicketFilterParams filter,
+        CancellationToken cancellationToken)
+    {
+        var paged = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
+        var metrics = await _ticketService.GetDashboardMetricsAsync(
+            User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+            UserRole.Admin.ToString(),
+            cancellationToken);
+
+        var agents = await GetAgentSelectListAsync(includeUnassignedOption: true);
+
+        var model = new PagedTicketsViewModel
+        {
+            Tickets = paged,
+            Filter = filter,
+            Agents = agents,
+            TotalCount = metrics.TotalTickets,
+            UnassignedCount = metrics.UnassignedTickets,
+            OverdueCount = metrics.OverdueTickets,
+            ApproachingSlaCount = metrics.ApproachingSlaTickets
+        };
+
+        return View(model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> TicketDetails(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _ticketService.GetTicketDetailsForManagementAsync(id, cancellationToken);
+        if (!result.Succeeded || result.Data is null)
+            return NotFound();
+
+        return View(result.Data);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> AssignTicket(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var ticket = await _db.Tickets
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+        if (ticket is null)
+            return NotFound();
+
+        var model = new AssignTicketViewModel
+        {
+            TicketId = ticket.Id,
+            AssignedAgentId = ticket.AssignedAgentId,
+            AvailableAgents = await GetAgentSelectListAsync(includeUnassignedOption: true)
+        };
+
+        ViewData["TicketNumber"] = ticket.TicketNumber;
+        ViewData["TicketSubject"] = ticket.Subject;
+
+        return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AssignTicket(
+        AssignTicketViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            model.AvailableAgents = await GetAgentSelectListAsync(includeUnassignedOption: true);
+            return View(model);
+        }
+
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(adminId))
+            return Forbid();
+
+        var result = await _ticketService.AssignTicketAsync(
+            model.TicketId,
+            adminId,
+            UserRole.Admin.ToString(),
+            model.AssignedAgentId,
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["Success"] = result.Message;
+        else
+            TempData["Error"] = result.Message;
+
+        return RedirectToAction(nameof(Operations));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EscalatePriority(
+        EscalatePriorityViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            TempData["Error"] = "Select a higher priority and provide a reason (min 5 characters).";
+            return RedirectToAction(nameof(TicketDetails), new { id = model.TicketId });
+        }
+
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(adminId))
+            return Forbid();
+
+        var result = await _ticketService.EscalatePriorityAsync(
+            model.TicketId,
+            adminId,
+            UserRole.Admin.ToString(),
+            model.NewPriority,
+            model.Reason,
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["Success"] = result.Message;
+        else
+            TempData["Error"] = result.Message;
+
+        return RedirectToAction(nameof(TicketDetails), new { id = model.TicketId });
+    }
+
+    [HttpGet]
     public async Task<IActionResult> Users(CancellationToken cancellationToken)
     {
         var users = await _userManager.Users
@@ -253,17 +380,13 @@ public class AdminController : Controller
         CancellationToken cancellationToken)
     {
         var paged = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
-        var agents = await _userManager.GetUsersInRoleAsync(UserRole.Agent.ToString());
+        var agents = await GetAgentSelectListAsync(includeUnassignedOption: false);
 
         var model = new PagedTicketsViewModel
         {
             Tickets = paged,
             Filter = filter,
             Agents = agents
-                .Where(a => a.IsActive)
-                .OrderBy(a => a.FullName)
-                .Select(a => new SelectListItem { Value = a.Id, Text = a.FullName })
-                .ToList()
         };
 
         return View(model);
@@ -351,5 +474,31 @@ public class AdminController : Controller
             TempData["Error"] = result.Message;
 
         return RedirectToAction(nameof(Tickets));
+    }
+
+    private async Task<List<SelectListItem>> GetAgentSelectListAsync(bool includeUnassignedOption)
+    {
+        var agents = await _userManager.GetUsersInRoleAsync(UserRole.Agent.ToString());
+
+        var items = agents
+            .Where(a => a.IsActive)
+            .OrderBy(a => a.FullName)
+            .Select(a => new SelectListItem
+            {
+                Value = a.Id,
+                Text = a.FullName
+            })
+            .ToList();
+
+        if (includeUnassignedOption)
+        {
+            items.Insert(0, new SelectListItem
+            {
+                Value = "",
+                Text = "-- Unassigned --"
+            });
+        }
+
+        return items;
     }
 }

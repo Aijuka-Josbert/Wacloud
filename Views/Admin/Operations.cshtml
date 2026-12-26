@@ -11,23 +11,23 @@
     <div class="wc-page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
         <div>
             <h2 class="mb-1">Operations &amp; SLA Command Center</h2>
-            <p class="wc-subtitle mb-0">Monitor all call center tickets, manage agent assignments, and act on SLA breaches.</p>
+            <p class="wc-subtitle mb-0">View all call center tickets, assign or reassign agents, and manage SLA/overdue issues.</p>
         </div>
         <div class="d-flex gap-2 flex-wrap">
-            <a asp-action="Index" asp-route-OnlyOverdue="true" class="btn btn-wc-maroon btn-sm">
+            <a asp-action="Operations" asp-route-OnlyOverdue="true" class="btn btn-wc-maroon btn-sm">
                 View Overdue (@Model.OverdueCount)
             </a>
-            <a asp-action="Index" asp-route-AssignedAgentId="unassigned" class="btn btn-wc-cyan btn-sm">
+            <a asp-action="Operations" asp-route-AssignedAgentId="unassigned" class="btn btn-wc-cyan btn-sm">
                 View Unassigned (@Model.UnassignedCount)
             </a>
         </div>
     </div>
 
-    @if (TempData["SuccessMessage"] is string success)
+    @if (TempData["Success"] is string success)
     {
         <div class="alert alert-success alert-dismissible fade show">@success<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     }
-    @if (TempData["ErrorMessage"] is string error)
+    @if (TempData["Error"] is string error)
     {
         <div class="alert alert-danger alert-dismissible fade show">@error<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
     }
@@ -119,7 +119,7 @@
                 </div>
                 <div class="col-md-9 d-flex justify-content-end gap-2 pt-2">
                     <button type="submit" class="btn btn-sm btn-wc-primary px-4">Apply Filters</button>
-                    <a asp-action="Index" class="btn btn-sm btn-outline-secondary">Reset</a>
+                    <a asp-action="Operations" class="btn btn-sm btn-outline-secondary">Reset</a>
                 </div>
             </form>
         </div>
@@ -186,10 +186,10 @@
                                 }
                             </td>
                             <td class="text-end text-nowrap">
-                                <a asp-action="Details" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-secondary">Inspect</a>
+                                <a asp-action="TicketDetails" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-secondary">Inspect</a>
                                 @if (ticket.Status != TicketStatus.Closed)
                                 {
-                                    <a asp-action="Assign" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-primary">Assign</a>
+                                    <a asp-action="AssignTicket" asp-route-id="@ticket.Id" class="btn btn-sm btn-outline-primary">Assign</a>
                                 }
                             </td>
                         </tr>
@@ -212,7 +212,7 @@
                 <small class="text-muted">Showing page @Model.Tickets.Page of @Model.Tickets.TotalPages</small>
                 <ul class="pagination pagination-sm mb-0">
                     <li class="page-item @(Model.Tickets.HasPrevious ? "" : "disabled")">
-                        <a class="page-link" asp-action="Index"
+                        <a class="page-link" asp-action="Operations"
                            asp-route-Page="@(Model.Tickets.Page - 1)"
                            asp-route-Status="@Model.Filter.Status"
                            asp-route-Priority="@Model.Filter.Priority"
@@ -222,7 +222,7 @@
                            asp-route-Search="@Model.Filter.Search">Previous</a>
                     </li>
                     <li class="page-item @(Model.Tickets.HasNext ? "" : "disabled")">
-                        <a class="page-link" asp-action="Index"
+                        <a class="page-link" asp-action="Operations"
                            asp-route-Page="@(Model.Tickets.Page + 1)"
                            asp-route-Status="@Model.Filter.Status"
                            asp-route-Priority="@Model.Filter.Priority"

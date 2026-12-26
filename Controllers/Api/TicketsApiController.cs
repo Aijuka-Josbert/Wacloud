@@ -37,7 +37,7 @@ public class TicketsApiController : ApiControllerBase
         if (string.IsNullOrWhiteSpace(userId))
             return Unauthorized();
 
-        if (User.IsInRole(UserRole.Admin.ToString()) || User.IsInRole(UserRole.Supervisor.ToString()))
+        if (User.IsInRole(UserRole.Admin.ToString()))
         {
             var all = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
             return Ok(all);
@@ -70,7 +70,7 @@ public class TicketsApiController : ApiControllerBase
         if (string.IsNullOrWhiteSpace(userId))
             return Unauthorized();
 
-        if (User.IsInRole(UserRole.Admin.ToString()) || User.IsInRole(UserRole.Supervisor.ToString()))
+        if (User.IsInRole(UserRole.Admin.ToString()))
         {
             return FromResult(await _ticketService.GetTicketDetailsForManagementAsync(id, cancellationToken));
         }
@@ -169,10 +169,10 @@ public class TicketsApiController : ApiControllerBase
     }
 
     /// <summary>
-    /// Escalates ticket priority, recalculates SLA targets, and writes a PriorityEscalated audit entry.
+    /// Escalates ticket priority, recalculates SLA targets, and writes a PriorityEscalated audit entry (Agent or Admin role).
     /// </summary>
     [HttpPatch("{id:int}/escalate-priority")]
-    [Authorize(AuthenticationSchemes = ApiAuthSchemes, Roles = "Agent,Supervisor,Admin")]
+    [Authorize(AuthenticationSchemes = ApiAuthSchemes, Roles = "Agent,Admin")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -190,9 +190,7 @@ public class TicketsApiController : ApiControllerBase
 
         var actorRole = User.IsInRole(UserRole.Admin.ToString())
             ? UserRole.Admin.ToString()
-            : User.IsInRole(UserRole.Supervisor.ToString())
-                ? UserRole.Supervisor.ToString()
-                : UserRole.Agent.ToString();
+            : UserRole.Agent.ToString();
 
         var result = await _ticketService.EscalatePriorityAsync(
             id,
@@ -242,10 +240,10 @@ public class TicketsApiController : ApiControllerBase
     }
 
     /// <summary>
-    /// Assigns, reassigns, or unassigns a ticket (Supervisor or Admin role).
+    /// Assigns, reassigns, or unassigns a ticket between agents (Admin role).
     /// </summary>
     [HttpPut("{id:int}/assign")]
-    [Authorize(AuthenticationSchemes = ApiAuthSchemes, Policy = "SupervisorOrAdmin")]
+    [Authorize(AuthenticationSchemes = ApiAuthSchemes, Policy = "AdminOnly")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -261,9 +259,7 @@ public class TicketsApiController : ApiControllerBase
         if (string.IsNullOrWhiteSpace(actorId))
             return Unauthorized();
 
-        var actorRole = User.IsInRole(UserRole.Admin.ToString())
-            ? UserRole.Admin.ToString()
-            : UserRole.Supervisor.ToString();
+        var actorRole = UserRole.Admin.ToString();
 
         var result = await _ticketService.AssignTicketAsync(
             id,

@@ -32,8 +32,7 @@ public class DashboardController : Controller
 
         var description = role switch
         {
-            "Admin" => "Full governance over tickets, SLA compliance, user accounts, and immutable audit trails.",
-            "Supervisor" => "Monitor call center operations, ticket assignments, escalations, and SLA health.",
+            "Admin" => "Manage all call center tickets, agent assignments, SLA/overdue monitoring, users, and immutable audit trails.",
             "Agent" => "Claim tickets from the live queue, log customer interactions, and resolve issues within SLA.",
             "Customer" => "Submit new support requests and track real-time ticket status history.",
             _ => "Welcome to the WACLOUD support portal."

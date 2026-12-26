@@ -33,7 +33,7 @@
                     <label class="form-label small fw-semibold mb-1">Actor Role</label>
                     <select name="ActorRole" class="form-select form-select-sm">
                         <option value="">All Roles</option>
-                        @foreach (var role in new[] { "System", "Admin", "Supervisor", "Agent", "Customer" })
+                        @foreach (var role in new[] { "System", "Admin", "Agent", "Customer" })
                         {
                             <option value="@role" selected="@(Model.Filter.ActorRole == role)">@role</option>
                         }

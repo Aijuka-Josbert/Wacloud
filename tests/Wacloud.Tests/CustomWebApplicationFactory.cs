@@ -33,7 +33,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["Database:SeedOnStartup"] = "true",
                 ["SeedUsers:RequirePasswordChange"] = "false",
                 ["SeedUsers:AdminPassword"] = "WacloudAdmin@2026",
-                ["SeedUsers:SupervisorPassword"] = "WacloudSupervisor@2026",
                 ["SeedUsers:Agent1Password"] = "WacloudAgent1@2026",
                 ["SeedUsers:Agent2Password"] = "WacloudAgent2@2026",
                 ["SeedUsers:Customer1Password"] = "WacloudCustomer1@2026",

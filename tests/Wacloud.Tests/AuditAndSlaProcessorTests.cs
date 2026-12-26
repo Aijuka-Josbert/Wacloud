@@ -127,4 +127,123 @@ public class AuditAndSlaProcessorTests
         var secondRun = await processor.CheckSlaAsync();
         Assert.Equal(0, secondRun.NewBreachesCount);
     }
+[Fact]
+public async Task SlaCheckProcessor_DetectsLateResolutionOnClosedTicket()
+{
+    await using var db = CreateInMemoryDb(
+        nameof(SlaCheckProcessor_DetectsLateResolutionOnClosedTicket));
+
+    var now = DateTime.UtcNow;
+
+    var customer = new ApplicationUser
+    {
+        Id = "cust-late-resolution",
+        FullName = "Late Resolution Customer",
+        UserName = "late-resolution@wacloud.local",
+        Email = "late-resolution@wacloud.local",
+        CreatedAtUtc = now
+    };
+
+    db.Users.Add(customer);
+
+    var ticket = new Ticket
+    {
+        TicketNumber = "WAC-2026-9101",
+        Subject = "Late resolution",
+        Description = "Resolution deadline was missed.",
+        Category = "Technical",
+        Priority = TicketPriority.Critical,
+        Status = TicketStatus.Closed,
+        CustomerId = customer.Id,
+        CreatedAtUtc = now.AddHours(-10),
+        UpdatedAtUtc = now,
+        ResponseDueAtUtc = now.AddHours(-9),
+        ResolutionDueAtUtc = now.AddHours(-5),
+        FirstRespondedAtUtc = now.AddHours(-9.5),
+        ResolvedAtUtc = now.AddHours(-2),
+        RowVersion = new byte[] { 1, 2, 3, 4 }
+    };
+
+    db.Tickets.Add(ticket);
+    await db.SaveChangesAsync();
+
+    var processor = new SlaCheckProcessor(
+        db,
+        new SlaCalculator(),
+        NullLogger<SlaCheckProcessor>.Instance);
+
+    var result = await processor.CheckSlaAsync();
+
+    Assert.Equal(1, result.NewBreachesCount);
+
+    var updated = await db.Tickets.SingleAsync();
+
+    Assert.True(updated.IsResolutionOverdue);
+    Assert.True(updated.IsOverdue);
+
+    var audit = await db.AuditLogs.SingleAsync();
+
+    Assert.Equal("ResolutionSlaBreached", audit.Action);
+    Assert.Equal("System", audit.ActorRole);
+}
+
+[Fact]
+public async Task SlaCheckProcessor_DetectsLateResponseOnClosedTicket()
+{
+    await using var db = CreateInMemoryDb(
+        nameof(SlaCheckProcessor_DetectsLateResponseOnClosedTicket));
+
+    var now = DateTime.UtcNow;
+
+    var customer = new ApplicationUser
+    {
+        Id = "cust-late-response",
+        FullName = "Late Response Customer",
+        UserName = "late-response@wacloud.local",
+        Email = "late-response@wacloud.local",
+        CreatedAtUtc = now
+    };
+
+    db.Users.Add(customer);
+
+    var ticket = new Ticket
+    {
+        TicketNumber = "WAC-2026-9102",
+        Subject = "Late response",
+        Description = "Response deadline was missed.",
+        Category = "Technical",
+        Priority = TicketPriority.Critical,
+        Status = TicketStatus.Closed,
+        CustomerId = customer.Id,
+        CreatedAtUtc = now.AddHours(-10),
+        UpdatedAtUtc = now,
+        ResponseDueAtUtc = now.AddHours(-9),
+        ResolutionDueAtUtc = now.AddHours(-5),
+        FirstRespondedAtUtc = now.AddHours(-8),
+        ResolvedAtUtc = now.AddHours(-6),
+        RowVersion = new byte[] { 1, 2, 3, 4 }
+    };
+
+    db.Tickets.Add(ticket);
+    await db.SaveChangesAsync();
+
+    var processor = new SlaCheckProcessor(
+        db,
+        new SlaCalculator(),
+        NullLogger<SlaCheckProcessor>.Instance);
+
+    var result = await processor.CheckSlaAsync();
+
+    Assert.Equal(1, result.NewBreachesCount);
+
+    var updated = await db.Tickets.SingleAsync();
+
+    Assert.True(updated.IsResponseOverdue);
+    Assert.True(updated.IsOverdue);
+
+    var audit = await db.AuditLogs.SingleAsync();
+
+    Assert.Equal("ResponseSlaBreached", audit.Action);
+    Assert.Equal("System", audit.ActorRole);
+}
 }

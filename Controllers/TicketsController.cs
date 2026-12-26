@@ -1,34 +1,20 @@
-
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Wacloud.Core.Entities;
-using Wacloud.Core.Enums;
-using Wacloud.Data;
+using Wacloud.Core.Interfaces;
+using Wacloud.Core.Models;
 using Wacloud.Models.ViewModels;
-using Wacloud.Services;
 
 namespace Wacloud.Controllers;
 
 [Authorize(Policy = "CustomerOnly")]
 public class TicketsController : Controller
 {
-    private readonly ApplicationDbContext _db;
-    private readonly UserManager<ApplicationUser> _userManager;
-    private readonly TicketNumberGenerator _ticketNumberGenerator;
-    private readonly SlaCalculator _slaCalculator;
+    private readonly ITicketService _ticketService;
 
-    public TicketsController(
-        ApplicationDbContext db,
-        UserManager<ApplicationUser> userManager,
-        TicketNumberGenerator ticketNumberGenerator,
-        SlaCalculator slaCalculator)
+    public TicketsController(ITicketService ticketService)
     {
-        _db = db;
-        _userManager = userManager;
-        _ticketNumberGenerator = ticketNumberGenerator;
-        _slaCalculator = slaCalculator;
+        _ticketService = ticketService;
     }
 
     [HttpGet]
@@ -46,103 +32,73 @@ public class TicketsController : Controller
         if (!ModelState.IsValid)
             return View(model);
 
-        var customer = await _userManager.GetUserAsync(User);
-
-        if (customer is null || !customer.IsActive)
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(customerId))
             return Forbid();
 
-        var now = DateTime.UtcNow;
+        var result = await _ticketService.CreateTicketAsync(
+            customerId,
+            new CreateTicketInput
+            {
+                Subject = model.Subject,
+                Description = model.Description,
+                Category = model.Category,
+                Priority = model.Priority,
+                CustomerReference = model.CustomerReference,
+                CustomerPhone = model.CustomerPhone
+            },
+            cancellationToken);
 
-        var (responseDueAtUtc, resolutionDueAtUtc) =
-            _slaCalculator.Calculate(model.Priority, now);
-
-        var ticket = new Ticket
+        if (!result.Succeeded)
         {
-            TicketNumber = await _ticketNumberGenerator.GenerateAsync(
-                cancellationToken),
-
-            Subject = model.Subject.Trim(),
-            Description = model.Description.Trim(),
-            Category = model.Category.Trim(),
-            CustomerReference = model.CustomerReference?.Trim() ?? string.Empty,
-            CustomerPhone = model.CustomerPhone?.Trim() ?? string.Empty,
-
-            Priority = model.Priority,
-            Status = TicketStatus.Open,
-
-            CustomerId = customer.Id,
-
-            ResponseDueAtUtc = responseDueAtUtc,
-            ResolutionDueAtUtc = resolutionDueAtUtc,
-
-            CreatedAtUtc = now,
-            UpdatedAtUtc = now
-        };
-
-        var history = new TicketStatusHistory
-        {
-            Ticket = ticket,
-            OldStatus = null,
-            NewStatus = TicketStatus.Open,
-            ChangedById = customer.Id,
-            Reason = "Ticket created by customer.",
-            ChangedAtUtc = now
-        };
-
-        await using var transaction =
-            await _db.Database.BeginTransactionAsync(cancellationToken);
-
-        try
-        {
-            await _db.Tickets.AddAsync(ticket, cancellationToken);
-            await _db.TicketStatusHistories.AddAsync(
-                history, cancellationToken);
-
-            await _db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-
-            ModelState.AddModelError(
-                string.Empty,
-                "We could not create your ticket. Please try again.");
-
+            ModelState.AddModelError(string.Empty, result.Message ?? "Could not create ticket.");
             return View(model);
         }
 
-        TempData["SuccessMessage"] =
-            $"Ticket {ticket.TicketNumber} was created successfully.";
-
+        TempData["SuccessMessage"] = result.Message;
         return RedirectToAction(nameof(MyTickets));
     }
 
     [HttpGet]
     public async Task<IActionResult> MyTickets(
+        [FromQuery] TicketFilterParams filter,
         CancellationToken cancellationToken)
     {
-        var customer = await _userManager.GetUserAsync(User);
-
-        if (customer is null || !customer.IsActive)
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(customerId))
             return Forbid();
 
-        var tickets = await _db.Tickets
-            .AsNoTracking()
-            .Where(t => t.CustomerId == customer.Id)
-            .OrderByDescending(t => t.CreatedAtUtc)
-            .Select(t => new CustomerTicketListItemViewModel
-            {
-                Id = t.Id,
-                TicketNumber = t.TicketNumber,
-                Subject = t.Subject,
-                Category = t.Category,
-                Priority = t.Priority,
-                Status = t.Status,
-                CreatedAtUtc = t.CreatedAtUtc
-            })
-            .ToListAsync(cancellationToken);
+        var paged = await _ticketService.GetCustomerTicketsAsync(
+            customerId,
+            filter,
+            cancellationToken);
 
-        return View(tickets);
+        var model = new PagedTicketsViewModel
+        {
+            Tickets = paged,
+            Filter = filter
+        };
+
+        return View(model);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Details(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var customerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(customerId))
+            return Forbid();
+
+        var result = await _ticketService.GetCustomerTicketDetailsAsync(
+            id,
+            customerId,
+            cancellationToken);
+
+        if (!result.Succeeded || result.Data is null)
+            return NotFound();
+
+        return View(result.Data);
     }
 }

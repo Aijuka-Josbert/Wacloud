@@ -1,12 +1,15 @@
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Wacloud.Data;
-using Wacloud.Models.ViewModels;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
 using Wacloud.Core.Entities;
 using Wacloud.Core.Enums;
+using Wacloud.Core.Interfaces;
+using Wacloud.Core.Models;
+using Wacloud.Data;
+using Wacloud.Models.ViewModels;
 
 namespace Wacloud.Controllers;
 
@@ -15,189 +18,177 @@ public class SupervisorController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ITicketService _ticketService;
 
     public SupervisorController(
         ApplicationDbContext db,
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        ITicketService ticketService)
     {
         _db = db;
         _userManager = userManager;
+        _ticketService = ticketService;
     }
 
     public async Task<IActionResult> Index(
+        [FromQuery] TicketFilterParams filter,
         CancellationToken cancellationToken)
     {
-        var tickets = await _db.Tickets
-            .OrderByDescending(t => t.CreatedAtUtc)
-            .Select(t => new SupervisorTicketListItemViewModel
-            {
-                Id = t.Id,
-                TicketNumber = t.TicketNumber,
-                Subject = t.Subject,
-                CustomerName = t.Customer.FullName,
-                AssignedAgentName = t.AssignedAgent != null
-                    ? t.AssignedAgent.FullName
-                    : null,
-                Priority = t.Priority,
-                Status = t.Status,
-                CreatedAtUtc = t.CreatedAtUtc,
-                ResponseDueAtUtc = t.ResponseDueAtUtc,
-                ResolutionDueAtUtc = t.ResolutionDueAtUtc,
-                IsResponseOverdue = t.IsResponseOverdue,
-                IsResolutionOverdue = t.IsResolutionOverdue
-            })
-            .ToListAsync(cancellationToken);
-
-        return View(tickets);
-    }
-    [HttpGet]
-public async Task<IActionResult> Assign(
-    int id,
-    CancellationToken cancellationToken)
-{
-    var ticket = await _db.Tickets
-        .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
-
-    if (ticket is null)
-        return NotFound();
-
-    var model = new AssignTicketViewModel
-    {
-        TicketId = ticket.Id,
-        AssignedAgentId = ticket.AssignedAgentId
-    };
-
-    await PopulateAgentsAsync(model);
-
-    return View(model);
-}
-
-[HttpPost]
-[ValidateAntiForgeryToken]
-public async Task<IActionResult> Assign(
-    AssignTicketViewModel model,
-    CancellationToken cancellationToken)
-{
-    var ticket = await _db.Tickets
-        .FirstOrDefaultAsync(
-            t => t.Id == model.TicketId,
+        var paged = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
+        var metrics = await _ticketService.GetDashboardMetricsAsync(
+            User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+            UserRole.Supervisor.ToString(),
             cancellationToken);
 
-    if (ticket is null)
-        return NotFound();
+        var agents = await GetAgentSelectListAsync(includeUnassignedOption: true);
 
-    if (ticket.Status == TicketStatus.Closed)
-    {
-        TempData["ErrorMessage"] =
-            "Closed tickets cannot be reassigned.";
+        var model = new PagedTicketsViewModel
+        {
+            Tickets = paged,
+            Filter = filter,
+            Agents = agents,
+            TotalCount = metrics.TotalTickets,
+            UnassignedCount = metrics.UnassignedTickets,
+            OverdueCount = metrics.OverdueTickets,
+            ApproachingSlaCount = metrics.ApproachingSlaTickets
+        };
 
-        return RedirectToAction(nameof(Index));
-    }
-
-    if (!ModelState.IsValid)
-    {
-        await PopulateAgentsAsync(model);
         return View(model);
     }
 
-    var agents = await _userManager.GetUsersInRoleAsync(
-        UserRole.Agent.ToString());
-
-    var selectedAgent = string.IsNullOrWhiteSpace(model.AssignedAgentId)
-        ? null
-        : agents.FirstOrDefault(a =>
-            a.Id == model.AssignedAgentId && a.IsActive);
-
-    if (!string.IsNullOrWhiteSpace(model.AssignedAgentId) &&
-        selectedAgent is null)
+    [HttpGet]
+    public async Task<IActionResult> Details(
+        int id,
+        CancellationToken cancellationToken)
     {
-        ModelState.AddModelError(
-            nameof(model.AssignedAgentId),
-            "Select a valid active agent.");
+        var result = await _ticketService.GetTicketDetailsForManagementAsync(id, cancellationToken);
+        if (!result.Succeeded || result.Data is null)
+            return NotFound();
 
-        await PopulateAgentsAsync(model);
+        return View(result.Data);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Assign(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var ticket = await _db.Tickets
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+
+        if (ticket is null)
+            return NotFound();
+
+        var model = new AssignTicketViewModel
+        {
+            TicketId = ticket.Id,
+            AssignedAgentId = ticket.AssignedAgentId,
+            AvailableAgents = await GetAgentSelectListAsync(includeUnassignedOption: true)
+        };
+
+        ViewData["TicketNumber"] = ticket.TicketNumber;
+        ViewData["TicketSubject"] = ticket.Subject;
+
         return View(model);
     }
 
-    var oldAgent = ticket.AssignedAgentId is null
-        ? null
-        : await _userManager.FindByIdAsync(ticket.AssignedAgentId);
-
-    // Avoid creating audit entries for unchanged assignments.
-    if (ticket.AssignedAgentId == selectedAgent?.Id)
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Assign(
+        AssignTicketViewModel model,
+        CancellationToken cancellationToken)
     {
-        TempData["SuccessMessage"] = "No assignment changes were needed.";
+        if (!ModelState.IsValid)
+        {
+            model.AvailableAgents = await GetAgentSelectListAsync(includeUnassignedOption: true);
+            return View(model);
+        }
+
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(actorId))
+            return Forbid();
+
+        var actorRole = User.IsInRole(UserRole.Admin.ToString())
+            ? UserRole.Admin.ToString()
+            : UserRole.Supervisor.ToString();
+
+        var result = await _ticketService.AssignTicketAsync(
+            model.TicketId,
+            actorId,
+            actorRole,
+            model.AssignedAgentId,
+            cancellationToken);
+
+        if (!result.Succeeded)
+        {
+            TempData["ErrorMessage"] = result.Message;
+            return RedirectToAction(nameof(Index));
+        }
+
+        TempData["SuccessMessage"] = result.Message;
         return RedirectToAction(nameof(Index));
     }
 
-    var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-    if (actorId is null)
-        return Forbid();
-
-    var actorRole = User.IsInRole(UserRole.Admin.ToString())
-        ? UserRole.Admin.ToString()
-        : UserRole.Supervisor.ToString();
-
-    var oldValue = oldAgent?.FullName ?? "Unassigned";
-    var newValue = selectedAgent?.FullName ?? "Unassigned";
-
-    ticket.AssignedAgentId = selectedAgent?.Id;
-    ticket.UpdatedAtUtc = DateTime.UtcNow;
-
-    _db.AuditLogs.Add(new AuditLog
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EscalatePriority(
+        EscalatePriorityViewModel model,
+        CancellationToken cancellationToken)
     {
-        EntityType = "Ticket",
-        EntityId = ticket.Id.ToString(),
-        Action = selectedAgent is null
-            ? "TicketUnassigned"
-            : oldAgent is null
-                ? "TicketAssigned"
-                : "TicketReassigned",
-        ActorId = actorId,
-        ActorRole = actorRole,
-        OldValue = oldValue,
-        NewValue = newValue,
-        CreatedAtUtc = DateTime.UtcNow
-    });
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = "Select a higher priority and provide a reason (min 5 characters).";
+            return RedirectToAction(nameof(Details), new { id = model.TicketId });
+        }
 
-    try
-    {
-        await _db.SaveChangesAsync(cancellationToken);
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(actorId))
+            return Forbid();
 
-        TempData["SuccessMessage"] =
-            $"Ticket {ticket.TicketNumber} assignment updated successfully.";
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        TempData["ErrorMessage"] =
-            "This ticket was changed by another user. Refresh and try again.";
+        var actorRole = User.IsInRole(UserRole.Admin.ToString())
+            ? UserRole.Admin.ToString()
+            : UserRole.Supervisor.ToString();
+
+        var result = await _ticketService.EscalatePriorityAsync(
+            model.TicketId,
+            actorId,
+            actorRole,
+            model.NewPriority,
+            model.Reason,
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["SuccessMessage"] = result.Message;
+        else
+            TempData["ErrorMessage"] = result.Message;
+
+        return RedirectToAction(nameof(Details), new { id = model.TicketId });
     }
 
-    return RedirectToAction(nameof(Index));
-}
+    private async Task<List<SelectListItem>> GetAgentSelectListAsync(bool includeUnassignedOption)
+    {
+        var agents = await _userManager.GetUsersInRoleAsync(UserRole.Agent.ToString());
 
-private async Task PopulateAgentsAsync(AssignTicketViewModel model)
-{
-    var agents = await _userManager.GetUsersInRoleAsync(
-        UserRole.Agent.ToString());
+        var items = agents
+            .Where(a => a.IsActive)
+            .OrderBy(a => a.FullName)
+            .Select(a => new SelectListItem
+            {
+                Value = a.Id,
+                Text = a.FullName
+            })
+            .ToList();
 
-    model.AvailableAgents = agents
-        .Where(a => a.IsActive)
-        .OrderBy(a => a.FullName)
-        .Select(a => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem
+        if (includeUnassignedOption)
         {
-            Value = a.Id,
-            Text = a.FullName
-        })
-        .ToList();
+            items.Insert(0, new SelectListItem
+            {
+                Value = "",
+                Text = "-- Unassigned --"
+            });
+        }
 
-    model.AvailableAgents.Insert(
-        0,
-        new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem
-        {
-            Value = "",
-            Text = "-- Unassigned --"
-        });
-}
+        return items;
+    }
 }

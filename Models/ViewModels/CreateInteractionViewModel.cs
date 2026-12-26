@@ -7,7 +7,7 @@ public class CreateInteractionViewModel
     public int TicketId { get; set; }
 
     [Required]
-    [RegularExpression("^(Phone|Email|Chat)$",
+    [RegularExpression("^(Inbound Call|Outbound Callback|Email|Chat|Phone)$",
         ErrorMessage = "Select a valid interaction channel.")]
     public string Channel { get; set; } = string.Empty;
 

@@ -1,47 +1,41 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Wacloud.Core.Entities;
 using Wacloud.Core.Enums;
-using Wacloud.Data;
+using Wacloud.Core.Interfaces;
+using Wacloud.Core.Models;
 using Wacloud.Models.ViewModels;
-using System.Security.Claims;
 
 namespace Wacloud.Controllers;
 
 [Authorize(Policy = "AgentOnly")]
 public class AgentsController : Controller
 {
-    private readonly ApplicationDbContext _db;
+    private readonly ITicketService _ticketService;
+    private readonly ITicketWorkflowValidator _workflowValidator;
 
-    public AgentsController(ApplicationDbContext db)
+    public AgentsController(
+        ITicketService ticketService,
+        ITicketWorkflowValidator workflowValidator)
     {
-        _db = db;
+        _ticketService = ticketService;
+        _workflowValidator = workflowValidator;
     }
 
     [HttpGet]
     public async Task<IActionResult> Queue(
+        [FromQuery] TicketFilterParams filter,
         CancellationToken cancellationToken)
     {
-        var tickets = await _db.Tickets
-            .AsNoTracking()
-            .Where(t =>
-                t.Status == TicketStatus.Open &&
-                t.AssignedAgentId == null)
-            .OrderByDescending(t => t.Priority)
-            .ThenBy(t => t.CreatedAtUtc)
-            .Select(t => new AgentTicketQueueItemViewModel
-            {
-                Id = t.Id,
-                TicketNumber = t.TicketNumber,
-                Subject = t.Subject,
-                Category = t.Category,
-                Priority = t.Priority,
-                CreatedAtUtc = t.CreatedAtUtc
-            })
-            .ToListAsync(cancellationToken);
+        var paged = await _ticketService.GetUnassignedQueueAsync(filter, cancellationToken);
 
-        return View(tickets);
+        var model = new PagedTicketsViewModel
+        {
+            Tickets = paged,
+            Filter = filter
+        };
+
+        return View(model);
     }
 
     [HttpPost]
@@ -50,296 +44,160 @@ public class AgentsController : Controller
         int id,
         CancellationToken cancellationToken)
     {
-        var agentId = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(agentId))
             return Unauthorized();
 
-        var ticket = await _db.Tickets
-            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
+        var result = await _ticketService.ClaimTicketAsync(id, agentId, cancellationToken);
 
-        if (ticket is null)
-            return NotFound();
-
-        if (ticket.Status != TicketStatus.Open ||
-            ticket.AssignedAgentId is not null)
+        if (!result.Succeeded)
         {
-            TempData["ErrorMessage"] =
-                "This ticket is no longer available to claim.";
-
+            TempData["ErrorMessage"] = result.Message;
             return RedirectToAction(nameof(Queue));
         }
 
-        var now = DateTime.UtcNow;
-
-        ticket.AssignedAgentId = agentId;
-        ticket.Status = TicketStatus.InProgress;
-        ticket.UpdatedAtUtc = now;
-        ticket.FirstRespondedAtUtc ??= now;
-
-        _db.TicketStatusHistories.Add(new TicketStatusHistory
-        {
-            TicketId = ticket.Id,
-            OldStatus = TicketStatus.Open,
-            NewStatus = TicketStatus.InProgress,
-            ChangedById = agentId,
-            Reason = "Ticket claimed by an agent.",
-            ChangedAtUtc = now
-        });
-
-        try
-        {
-            await _db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            TempData["ErrorMessage"] =
-                "Another agent claimed this ticket first.";
-
-            return RedirectToAction(nameof(Queue));
-        }
-
-        TempData["SuccessMessage"] =
-            $"You successfully claimed ticket {ticket.TicketNumber}.";
-
-        return RedirectToAction(nameof(Queue));
+        TempData["SuccessMessage"] = result.Message;
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpGet]
     public async Task<IActionResult> MyTickets(
-    CancellationToken cancellationToken)
+        [FromQuery] TicketFilterParams filter,
+        CancellationToken cancellationToken)
     {
-        var agentId = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(agentId))
             return Unauthorized();
 
-        var tickets = await _db.Tickets
-            .AsNoTracking()
-            .Where(t => t.AssignedAgentId == agentId)
-            .OrderByDescending(t => t.UpdatedAtUtc)
-            .Select(t => new AgentTicketQueueItemViewModel
-            {
-                Id = t.Id,
-                TicketNumber = t.TicketNumber,
-                Subject = t.Subject,
-                Category = t.Category,
-                Priority = t.Priority,
-                Status = t.Status,
-                CreatedAtUtc = t.CreatedAtUtc
-            })
-            .ToListAsync(cancellationToken);
+        var paged = await _ticketService.GetAgentTicketsAsync(agentId, filter, cancellationToken);
 
-        return View(tickets);
+        var model = new PagedTicketsViewModel
+        {
+            Tickets = paged,
+            Filter = filter
+        };
+
+        return View(model);
     }
+
     [HttpGet]
     public async Task<IActionResult> Details(
         int id,
         CancellationToken cancellationToken)
     {
-        var agentId = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(agentId))
             return Unauthorized();
 
-        var ticket = await _db.Tickets
-            .AsNoTracking()
-            .Where(t => t.Id == id && t.AssignedAgentId == agentId) // Ensure that only the assigned agent can view the ticket
-                                                                    // If Agent Two manually enters Agent One's ticket ID, they cannot access that ticket.
-            .Select(t => new AgentTicketDetailsViewModel
-            {
-                Id = t.Id,
-                TicketNumber = t.TicketNumber,
-                Subject = t.Subject,
-                Description = t.Description,
-                Category = t.Category,
+        var result = await _ticketService.GetAgentTicketDetailsAsync(id, agentId, cancellationToken);
+        if (result.Status == ServiceStatus.Forbidden)
+            return Forbid();
 
-                Priority = t.Priority,
-                Status = t.Status,
-
-                CustomerName = t.Customer.FullName,
-                CustomerEmail = t.Customer.Email ?? string.Empty,
-                CustomerPhone = t.CustomerPhone,
-                CustomerReference = t.CustomerReference,
-
-                CreatedAtUtc = t.CreatedAtUtc,
-                ResponseDueAtUtc = t.ResponseDueAtUtc,
-                ResolutionDueAtUtc = t.ResolutionDueAtUtc,
-
-                History = _db.TicketStatusHistories
-        .Where(h => h.TicketId == t.Id)
-        .OrderByDescending(h => h.ChangedAtUtc)
-        .Select(h => new AgentTicketHistoryItemViewModel
-        {
-            OldStatus = h.OldStatus,
-            NewStatus = h.NewStatus,
-            ChangedBy = h.ChangedBy.FullName,
-            Reason = h.Reason,
-            ChangedAtUtc = h.ChangedAtUtc
-        })
-        .ToList(),
-        Interactions = _db.TicketInteractions
-    .Where(i => i.TicketId == t.Id)
-    .OrderByDescending(i => i.CreatedAtUtc)
-    .Select(i => new AgentTicketInteractionItemViewModel
-    {
-        Channel = i.Channel,
-        Notes = i.Notes,
-        Outcome = i.Outcome,
-        DurationMinutes = i.DurationMinutes,
-        AgentName = i.Agent.FullName,
-        CreatedAtUtc = i.CreatedAtUtc
-    })
-    .ToList()
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (ticket is null)
+        if (!result.Succeeded || result.Data is null)
             return NotFound();
 
-        return View(ticket);
+        ViewData["AllowedTransitions"] = _workflowValidator.GetAllowedAgentTransitions(result.Data.Status);
+        return View(result.Data);
     }
 
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateStatus(
-    UpdateTicketStatusViewModel model,
-    CancellationToken cancellationToken)
+        UpdateTicketStatusViewModel model,
+        CancellationToken cancellationToken)
     {
         if (!ModelState.IsValid)
         {
-            TempData["ErrorMessage"] = "Please provide a valid status and reason.";
+            TempData["ErrorMessage"] = "Please provide a valid status and reason (at least 5 characters).";
             return RedirectToAction(nameof(Details), new { id = model.TicketId });
         }
 
-        var agentId = User.FindFirst(
-            System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(agentId))
             return Unauthorized();
 
-        var ticket = await _db.Tickets
-            .FirstOrDefaultAsync(
-                t => t.Id == model.TicketId &&
-                     t.AssignedAgentId == agentId,
-                cancellationToken);
+        var result = await _ticketService.UpdateTicketStatusAsync(
+            model.TicketId,
+            agentId,
+            UserRole.Agent.ToString(),
+            model.NewStatus,
+            model.Reason,
+            cancellationToken);
 
-        if (ticket is null)
-            return NotFound();
+        if (result.Succeeded)
+            TempData["SuccessMessage"] = result.Message;
+        else
+            TempData["ErrorMessage"] = result.Message;
 
-        var allowedTransition = ticket.Status switch
-        {
-            TicketStatus.InProgress =>
-                model.NewStatus == TicketStatus.Pending ||
-                model.NewStatus == TicketStatus.Resolved,
-
-            TicketStatus.Pending =>
-                model.NewStatus == TicketStatus.InProgress ||
-                model.NewStatus == TicketStatus.Resolved,
-
-            _ => false
-        };
-
-        if (!allowedTransition)
-        {
-            TempData["ErrorMessage"] =
-                "This status transition is not permitted.";
-
-            return RedirectToAction(nameof(Details), new { id = ticket.Id });
-        }
-
-        var now = DateTime.UtcNow;
-        var oldStatus = ticket.Status;
-
-        ticket.Status = model.NewStatus;
-        ticket.UpdatedAtUtc = now;
-
-        if (model.NewStatus == TicketStatus.Resolved)
-            ticket.ResolvedAtUtc = now;
-
-        _db.TicketStatusHistories.Add(new TicketStatusHistory
-        {
-            TicketId = ticket.Id,
-            OldStatus = oldStatus,
-            NewStatus = model.NewStatus,
-            ChangedById = agentId,
-            Reason = model.Reason.Trim(),
-            ChangedAtUtc = now
-        });
-
-        try
-        {
-            await _db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            TempData["ErrorMessage"] =
-                "This ticket was modified by another user. Refresh and try again.";
-
-            return RedirectToAction(nameof(Details), new { id = ticket.Id });
-        }
-
-        TempData["SuccessMessage"] =
-            $"Ticket status changed from {oldStatus} to {model.NewStatus}.";
-
-        return RedirectToAction(nameof(Details), new { id = ticket.Id });
-    }
-
-    [HttpPost]
-[ValidateAntiForgeryToken]
-public async Task<IActionResult> LogInteraction(
-    CreateInteractionViewModel model,
-    CancellationToken cancellationToken)
-{
-    if (!ModelState.IsValid)
-    {
-        TempData["ErrorMessage"] = "Please provide valid interaction details.";
         return RedirectToAction(nameof(Details), new { id = model.TicketId });
     }
 
-    var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-    if (agentId is null)
-        return Forbid();
-
-    var ticket = await _db.Tickets.FirstOrDefaultAsync(
-        t => t.Id == model.TicketId &&
-             t.AssignedAgentId == agentId &&
-             t.Status != TicketStatus.Closed,
-        cancellationToken);
-
-    if (ticket is null)
-        return NotFound();
-
-    var interaction = new TicketInteraction
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> EscalatePriority(
+        EscalatePriorityViewModel model,
+        CancellationToken cancellationToken)
     {
-        TicketId = ticket.Id,
-        AgentId = agentId,
-        Channel = model.Channel,
-        Notes = model.Notes.Trim(),
-        Outcome = model.Outcome.Trim(),
-        DurationMinutes = model.DurationMinutes,
-        CreatedAtUtc = DateTime.UtcNow
-    };
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = "Please select a higher priority and provide a reason (at least 5 characters).";
+            return RedirectToAction(nameof(Details), new { id = model.TicketId });
+        }
 
-    _db.TicketInteractions.Add(interaction);
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(agentId))
+            return Unauthorized();
 
-    ticket.UpdatedAtUtc = DateTime.UtcNow;
+        var result = await _ticketService.EscalatePriorityAsync(
+            model.TicketId,
+            agentId,
+            UserRole.Agent.ToString(),
+            model.NewPriority,
+            model.Reason,
+            cancellationToken);
 
-    try
-    {
-        await _db.SaveChangesAsync(cancellationToken);
-        TempData["SuccessMessage"] = "Interaction logged successfully.";
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        TempData["ErrorMessage"] =
-            "The ticket changed while you were logging this interaction. Please try again.";
+        if (result.Succeeded)
+            TempData["SuccessMessage"] = result.Message;
+        else
+            TempData["ErrorMessage"] = result.Message;
+
+        return RedirectToAction(nameof(Details), new { id = model.TicketId });
     }
 
-    return RedirectToAction(nameof(Details), new { id = ticket.Id });
-}
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> LogInteraction(
+        CreateInteractionViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            TempData["ErrorMessage"] = "Please provide valid interaction details.";
+            return RedirectToAction(nameof(Details), new { id = model.TicketId });
+        }
+
+        var agentId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(agentId))
+            return Forbid();
+
+        var result = await _ticketService.LogInteractionAsync(
+            model.TicketId,
+            agentId,
+            UserRole.Agent.ToString(),
+            new LogInteractionInput
+            {
+                Channel = model.Channel,
+                Notes = model.Notes,
+                Outcome = model.Outcome,
+                DurationMinutes = model.DurationMinutes
+            },
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["SuccessMessage"] = result.Message;
+        else
+            TempData["ErrorMessage"] = result.Message;
+
+        return RedirectToAction(nameof(Details), new { id = model.TicketId });
+    }
 }

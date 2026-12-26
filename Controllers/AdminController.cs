@@ -1,11 +1,14 @@
-
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Wacloud.Core.Enums;
-using Wacloud.Data;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.EntityFrameworkCore;
 using Wacloud.Core.Entities;
+using Wacloud.Core.Enums;
+using Wacloud.Core.Interfaces;
+using Wacloud.Core.Models;
+using Wacloud.Data;
 using Wacloud.Models.ViewModels;
 
 namespace Wacloud.Controllers;
@@ -14,213 +17,260 @@ namespace Wacloud.Controllers;
 public class AdminController : Controller
 {
     private readonly ApplicationDbContext _db;
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly RoleManager<IdentityRole> _roleManager;
+    private readonly ITicketService _ticketService;
+    private readonly IAuditService _auditService;
 
-    public AdminController(ApplicationDbContext db)
+    public AdminController(
+        ApplicationDbContext db,
+        UserManager<ApplicationUser> userManager,
+        RoleManager<IdentityRole> roleManager,
+        ITicketService ticketService,
+        IAuditService auditService)
     {
         _db = db;
+        _userManager = userManager;
+        _roleManager = roleManager;
+        _ticketService = ticketService;
+        _auditService = auditService;
     }
 
-    public async Task<IActionResult> AuditLogs(
-        CancellationToken cancellationToken)
+    [HttpGet]
+    public async Task<IActionResult> Users(CancellationToken cancellationToken)
     {
-        var logs = await _db.AuditLogs
+        var users = await _userManager.Users
             .AsNoTracking()
-            .OrderByDescending(a => a.CreatedAtUtc)
-            .Take(200)
-            .Select(a => new AuditLogViewModel
-            {
-                Id = a.Id,
-                EntityType = a.EntityType,
-                EntityId = a.EntityId,
-                Action = a.Action,
-                ActorRole = a.ActorRole,
-                ActorId = a.ActorId,
-                OldValue = a.OldValue,
-                NewValue = a.NewValue,
-                CreatedAtUtc = a.CreatedAtUtc
-            })
+            .OrderBy(u => u.FullName)
             .ToListAsync(cancellationToken);
 
-        return View(logs);
-    }
+        var model = new List<AdminUserListItemViewModel>();
 
-
-public async Task<IActionResult> Tickets(
-    CancellationToken cancellationToken)
-{
-    var tickets = await _db.Tickets
-        .AsNoTracking()
-        .OrderByDescending(t => t.UpdatedAtUtc)
-        .Select(t => new AdminTicketListItemViewModel
+        foreach (var user in users)
         {
-            Id = t.Id,
-            TicketNumber = t.TicketNumber,
-            Subject = t.Subject,
-            CustomerName = t.Customer.FullName,
-            AssignedAgentName = t.AssignedAgent != null
-                ? t.AssignedAgent.FullName
-                : null,
-            Priority = t.Priority,
-            Status = t.Status,
-            UpdatedAtUtc = t.UpdatedAtUtc
-        })
-        .ToListAsync(cancellationToken);
+            var roles = await _userManager.GetRolesAsync(user);
+            model.Add(new AdminUserListItemViewModel
+            {
+                Id = user.Id,
+                FullName = user.FullName,
+                Email = user.Email ?? string.Empty,
+                Role = roles.FirstOrDefault() ?? "No role",
+                IsActive = user.IsActive,
+                MustChangePassword = user.MustChangePassword,
+                CreatedAtUtc = user.CreatedAtUtc
+            });
+        }
 
-    return View(tickets);
-}
-
-
-[HttpPost]
-[ValidateAntiForgeryToken]
-public async Task<IActionResult> CloseTicket(
-    AdminTicketActionViewModel model,
-    CancellationToken cancellationToken)
-{
-    if (!ModelState.IsValid)
-    {
-        TempData["Error"] = "Please provide a valid reason for closure.";
-        return RedirectToAction(nameof(Tickets));
+        return View(model);
     }
 
-    var ticket = await _db.Tickets
-        .FirstOrDefaultAsync(t => t.Id == model.TicketId, cancellationToken);
-
-    if (ticket == null)
-        return NotFound();
-
-    if (ticket.Status != TicketStatus.Resolved)
+    [HttpGet]
+    public IActionResult CreateUser()
     {
-        TempData["Error"] = "Only resolved tickets can be closed.";
-        return RedirectToAction(nameof(Tickets));
+        return View(new CreateUserViewModel());
     }
 
-    var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
-    if (string.IsNullOrEmpty(adminId))
-        return Forbid();
-
-    var now = DateTime.UtcNow;
-
-    ticket.Status = TicketStatus.Closed;
-    ticket.UpdatedAtUtc = now;
-
-    _db.TicketStatusHistories.Add(new TicketStatusHistory
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateUser(
+        CreateUserViewModel model,
+        CancellationToken cancellationToken)
     {
-        TicketId = ticket.Id,
-        OldStatus = TicketStatus.Resolved,
-        NewStatus = TicketStatus.Closed,
-        ChangedById = adminId,
-        Reason = model.Reason.Trim(),
-        ChangedAtUtc = now
-    });
+        if (!ModelState.IsValid)
+            return View(model);
 
-    _db.AuditLogs.Add(new AuditLog
-    {
-        EntityType = "Ticket",
-        EntityId = ticket.Id.ToString(),
-        Action = "TicketClosed",
-        ActorId = adminId,
-        ActorRole = UserRole.Admin.ToString(),
-        OldValue = "Resolved",
-        NewValue = $"Closed - {model.Reason.Trim()}",
-        CreatedAtUtc = now
-    });
+        if (!await _roleManager.RoleExistsAsync(model.Role))
+        {
+            ModelState.AddModelError(nameof(model.Role), "Selected role does not exist.");
+            return View(model);
+        }
 
-    try
-    {
+        var existing = await _userManager.FindByEmailAsync(model.Email.Trim());
+        if (existing is not null)
+        {
+            ModelState.AddModelError(nameof(model.Email), "A user with this email already exists.");
+            return View(model);
+        }
+
+        var user = new ApplicationUser
+        {
+            FullName = model.FullName.Trim(),
+            UserName = model.Email.Trim(),
+            Email = model.Email.Trim(),
+            EmailConfirmed = true,
+            IsActive = true,
+            MustChangePassword = true,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        var createResult = await _userManager.CreateAsync(user, model.TemporaryPassword);
+        if (!createResult.Succeeded)
+        {
+            foreach (var error in createResult.Errors)
+            {
+                ModelState.AddModelError(string.Empty, error.Description);
+            }
+            return View(model);
+        }
+
+        await _userManager.AddToRoleAsync(user, model.Role);
+
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        _auditService.StageAuditEntry(
+            "User",
+            user.Id,
+            "UserCreated",
+            adminId,
+            UserRole.Admin.ToString(),
+            null,
+            $"Email={user.Email}; Role={model.Role}; IsActive=true");
+
         await _db.SaveChangesAsync(cancellationToken);
-        TempData["Success"] = $"{ticket.TicketNumber} closed successfully.";
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        TempData["Error"] = "The ticket changed before closure. Refresh and try again.";
+
+        TempData["Success"] = $"User {user.FullName} ({model.Role}) created successfully.";
+        return RedirectToAction(nameof(Users));
     }
 
-    return RedirectToAction(nameof(Tickets));
-}
-
-[HttpPost]
-[ValidateAntiForgeryToken]
-public async Task<IActionResult> ReopenTicket(
-    AdminTicketActionViewModel model,
-    CancellationToken cancellationToken)
-{
-    if (!ModelState.IsValid)
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleUserStatus(
+        string id,
+        CancellationToken cancellationToken)
     {
-        TempData["Error"] = "Please provide a valid reason for reopening.";
-        return RedirectToAction(nameof(Tickets));
-    }
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(adminId))
+            return Forbid();
 
-    var ticket = await _db.Tickets
-        .FirstOrDefaultAsync(t => t.Id == model.TicketId, cancellationToken);
+        if (id == adminId)
+        {
+            TempData["Error"] = "You cannot deactivate your own administrator account.";
+            return RedirectToAction(nameof(Users));
+        }
 
-    if (ticket == null)
-        return NotFound();
+        var user = await _userManager.FindByIdAsync(id);
+        if (user is null)
+            return NotFound();
 
-    if (ticket.Status != TicketStatus.Closed)
-    {
-        TempData["Error"] = "Only closed tickets can be reopened.";
-        return RedirectToAction(nameof(Tickets));
-    }
+        var oldState = user.IsActive;
+        user.IsActive = !user.IsActive;
+        var updateResult = await _userManager.UpdateAsync(user);
 
-    var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!updateResult.Succeeded)
+        {
+            TempData["Error"] = "Could not update account status.";
+            return RedirectToAction(nameof(Users));
+        }
 
-    if (string.IsNullOrEmpty(adminId))
-        return Forbid();
+        _auditService.StageAuditEntry(
+            "User",
+            user.Id,
+            user.IsActive ? "UserActivated" : "UserDeactivated",
+            adminId,
+            UserRole.Admin.ToString(),
+            $"IsActive={oldState}",
+            $"IsActive={user.IsActive}");
 
-    var now = DateTime.UtcNow;
-
-    ticket.Status = TicketStatus.InProgress;
-    ticket.ResolvedAtUtc = null;
-    ticket.UpdatedAtUtc = now;
-
-    _db.TicketStatusHistories.Add(new TicketStatusHistory
-    {
-        TicketId = ticket.Id,
-        OldStatus = TicketStatus.Closed,
-        NewStatus = TicketStatus.InProgress,
-        ChangedById = adminId,
-        Reason = model.Reason.Trim(),
-        ChangedAtUtc = now
-    });
-
-    _db.AuditLogs.Add(new AuditLog
-    {
-        EntityType = "Ticket",
-        EntityId = ticket.Id.ToString(),
-        Action = "TicketReopened",
-        ActorId = adminId,
-        ActorRole = UserRole.Admin.ToString(),
-        OldValue = "Closed",
-        NewValue = $"InProgress - {model.Reason.Trim()}",
-        CreatedAtUtc = now
-    });
-
-    try
-    {
         await _db.SaveChangesAsync(cancellationToken);
-        TempData["Success"] = $"{ticket.TicketNumber} reopened successfully.";
+
+        TempData["Success"] = $"{user.FullName} has been {(user.IsActive ? "activated" : "deactivated")}.";
+        return RedirectToAction(nameof(Users));
     }
-    catch (DbUpdateConcurrencyException)
+
+    [HttpGet]
+    public async Task<IActionResult> AuditLogs(
+        [FromQuery] AuditLogFilterParams filter,
+        CancellationToken cancellationToken)
     {
-        TempData["Error"] = "The ticket changed before reopening. Refresh and try again.";
+        var paged = await _auditService.GetAuditLogsAsync(filter, cancellationToken);
+
+        var model = new PagedAuditLogsViewModel
+        {
+            Logs = paged,
+            Filter = filter
+        };
+
+        return View(model);
     }
 
-    return RedirectToAction(nameof(Tickets));
-}
+    [HttpGet]
+    public async Task<IActionResult> Tickets(
+        [FromQuery] TicketFilterParams filter,
+        CancellationToken cancellationToken)
+    {
+        var paged = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
+        var agents = await _userManager.GetUsersInRoleAsync(UserRole.Agent.ToString());
 
+        var model = new PagedTicketsViewModel
+        {
+            Tickets = paged,
+            Filter = filter,
+            Agents = agents
+                .Where(a => a.IsActive)
+                .OrderBy(a => a.FullName)
+                .Select(a => new SelectListItem { Value = a.Id, Text = a.FullName })
+                .ToList()
+        };
 
-}
+        return View(model);
+    }
 
-public class AuditLogViewModel
-{
-    public long Id { get; set; }
-    public string EntityType { get; set; } = string.Empty;
-    public string EntityId { get; set; } = string.Empty;
-    public string Action { get; set; } = string.Empty;
-    public string ActorRole { get; set; } = string.Empty;
-    public string? ActorId { get; set; }
-    public string? OldValue { get; set; }
-    public string? NewValue { get; set; }
-    public DateTime CreatedAtUtc { get; set; }
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CloseTicket(
+        AdminTicketActionViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            TempData["Error"] = "Please provide a valid reason for closure (at least 5 characters).";
+            return RedirectToAction(nameof(Tickets));
+        }
+
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(adminId))
+            return Forbid();
+
+        var result = await _ticketService.CloseTicketAsync(
+            model.TicketId,
+            adminId,
+            model.Reason,
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["Success"] = result.Message;
+        else
+            TempData["Error"] = result.Message;
+
+        return RedirectToAction(nameof(Tickets));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ReopenTicket(
+        AdminTicketActionViewModel model,
+        CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+        {
+            TempData["Error"] = "Please provide a valid reason for reopening (at least 5 characters).";
+            return RedirectToAction(nameof(Tickets));
+        }
+
+        var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrEmpty(adminId))
+            return Forbid();
+
+        var result = await _ticketService.ReopenTicketAsync(
+            model.TicketId,
+            adminId,
+            model.Reason,
+            cancellationToken);
+
+        if (result.Succeeded)
+            TempData["Success"] = result.Message;
+        else
+            TempData["Error"] = result.Message;
+
+        return RedirectToAction(nameof(Tickets));
+    }
 }

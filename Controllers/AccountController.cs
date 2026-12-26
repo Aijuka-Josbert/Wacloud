@@ -42,7 +42,16 @@ public class AccountController : Controller
 
         if (!ModelState.IsValid)
             return View(model);
+var existingUser = await _userManager.FindByEmailAsync(model.Email);
 
+if (existingUser is not null && !existingUser.IsActive)
+{
+    ModelState.AddModelError(
+        string.Empty,
+        "Your account is inactive. Please contact an administrator.");
+
+    return View(model);
+}
     var result = await _signInManager.PasswordSignInAsync(
     model.Email,
     model.Password,

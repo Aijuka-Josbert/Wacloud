@@ -86,9 +86,8 @@ public class SlaCheckProcessor : ISlaCheckProcessor
     {
         var now = DateTime.UtcNow;
 
-        var tickets = await _db.Tickets
-            .Where(t => t.Status != TicketStatus.Closed)
-            .ToListAsync(cancellationToken);
+       var tickets = await _db.Tickets
+    .ToListAsync(cancellationToken);
 
         var auditLogs = new List<AuditLog>();
         var approachingCount = 0;

@@ -1,0 +1,44 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: wacloud-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${SA_PASSWORD:?Set SA_PASSWORD in .env or environment}"
+      MSSQL_PID: "Express"
+    ports:
+      - "1433:1433"
+    volumes:
+      - wacloud_sql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$${MSSQL_SA_PASSWORD}\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  wacloud-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wacloud-support-app
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=WacloudSupportDb;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=true"
+      Jwt__Key: "${JWT_KEY:?Set JWT_KEY (min 32 chars) in .env or environment}"
+      Jwt__Issuer: "WacloudSupportApi"
+      Jwt__Audience: "WacloudSupportClients"
+      Database__AutoMigrate: "${DATABASE_AUTO_MIGRATE:-true}"
+      Database__SeedOnStartup: "${DATABASE_SEED_ON_STARTUP:-true}"
+      SlaMonitoring__Enabled: "true"
+      SlaMonitoring__IntervalMinutes: "${SLA_MONITORING_INTERVAL_MINUTES:-1}"
+      HttpsRedirection__Enabled: "false"
+      Swagger__Enabled: "true"
+    ports:
+      - "8080:8080"
+
+volumes:
+  wacloud_sql_data:

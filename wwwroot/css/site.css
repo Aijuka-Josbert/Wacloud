@@ -15,10 +15,11 @@
 
 html {
     font-size: 14px;
+    height: auto;
     min-height: 100%;
-    position: relative;
+    overflow-y: auto;
+    overflow-x: clip;
     overscroll-behavior: none;
-    overflow-x: hidden;
 }
 
 @media (min-width: 768px) {
@@ -34,8 +35,9 @@ body {
     min-height: 100vh;
     display: flex;
     flex-direction: column;
+    overflow-y: visible;
+    overflow-x: clip;
     overscroll-behavior: none;
-    overflow-x: hidden;
 }
 
 body:not(.wc-auth-body) {

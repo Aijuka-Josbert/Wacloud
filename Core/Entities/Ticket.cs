@@ -48,6 +48,8 @@ public class Ticket
 
     public bool IsResolutionOverdue { get; set; }
 
+    public bool IsOverdue { get; set; }
+
     // General tracking
     public DateTime CreatedAtUtc { get; set; }
 
@@ -55,5 +57,5 @@ public class Ticket
 
     // SQL Server optimistic concurrency
     [Timestamp]
-    public byte[] RowVersion { get; set; } = null!;
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 }

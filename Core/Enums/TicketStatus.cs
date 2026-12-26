@@ -6,5 +6,6 @@ public enum TicketStatus
     InProgress = 2,
     Pending = 3,
     Resolved = 4,
-    Closed = 5
+    Closed = 5,
+    Escalated = 6
 }

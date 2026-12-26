@@ -1,7 +1,7 @@
-
 using Microsoft.EntityFrameworkCore;
 using Wacloud.Core.Entities;
 using Wacloud.Core.Enums;
+using Wacloud.Core.Interfaces;
 using Wacloud.Data;
 
 namespace Wacloud.Services;
@@ -31,7 +31,7 @@ public class SlaMonitoringService : BackgroundService
         intervalMinutes = Math.Clamp(intervalMinutes, 1, 5);
 
         _logger.LogInformation(
-            "SLA monitoring service started. Interval: {Minutes} minutes.",
+            "SLA monitoring service started. Interval: {Minutes} minute(s).",
             intervalMinutes);
 
         using var timer = new PeriodicTimer(
@@ -41,11 +41,15 @@ public class SlaMonitoringService : BackgroundService
         {
             try
             {
-                await CheckSlaAsync(stoppingToken);
+                using var scope = _scopeFactory.CreateScope();
+                var processor = scope.ServiceProvider
+                    .GetRequiredService<ISlaCheckProcessor>();
+
+                await processor.CheckSlaAsync(stoppingToken);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogError(ex, "Error during SLA monitoring.");
+                _logger.LogError(ex, "Error during SLA monitoring cycle.");
             }
 
             try
@@ -59,21 +63,36 @@ public class SlaMonitoringService : BackgroundService
             }
         }
     }
+}
 
-    private async Task CheckSlaAsync(CancellationToken cancellationToken)
+public class SlaCheckProcessor : ISlaCheckProcessor
+{
+    private readonly ApplicationDbContext _db;
+    private readonly SlaCalculator _slaCalculator;
+    private readonly ILogger<SlaCheckProcessor> _logger;
+
+    public SlaCheckProcessor(
+        ApplicationDbContext db,
+        SlaCalculator slaCalculator,
+        ILogger<SlaCheckProcessor> logger)
     {
-        using var scope = _scopeFactory.CreateScope();
+        _db = db;
+        _slaCalculator = slaCalculator;
+        _logger = logger;
+    }
 
-        var db = scope.ServiceProvider
-            .GetRequiredService<ApplicationDbContext>();
-
+    public async Task<SlaCheckSummary> CheckSlaAsync(
+        CancellationToken cancellationToken = default)
+    {
         var now = DateTime.UtcNow;
 
-        var tickets = await db.Tickets
+        var tickets = await _db.Tickets
             .Where(t => t.Status != TicketStatus.Closed)
             .ToListAsync(cancellationToken);
 
         var auditLogs = new List<AuditLog>();
+        var approachingCount = 0;
+        var hasChanges = false;
 
         foreach (var ticket in tickets)
         {
@@ -82,11 +101,25 @@ public class SlaMonitoringService : BackgroundService
                 now >= ticket.ResponseDueAtUtc)
             {
                 ticket.IsResponseOverdue = true;
+                ticket.IsOverdue = true;
+                ticket.UpdatedAtUtc = now;
+                hasChanges = true;
 
                 auditLogs.Add(CreateAuditLog(
                     ticket,
                     "ResponseSlaBreached",
+                    "IsOverdue=false",
+                    "IsResponseOverdue=true; IsOverdue=true",
                     now));
+            }
+            else if (ticket.FirstRespondedAtUtc == null &&
+                     !ticket.IsResponseOverdue &&
+                     _slaCalculator.IsApproachingSla(
+                         ticket.CreatedAtUtc,
+                         ticket.ResponseDueAtUtc,
+                         now))
+            {
+                approachingCount++;
             }
 
             if (ticket.ResolvedAtUtc == null &&
@@ -95,29 +128,53 @@ public class SlaMonitoringService : BackgroundService
                 now >= ticket.ResolutionDueAtUtc)
             {
                 ticket.IsResolutionOverdue = true;
+                ticket.IsOverdue = true;
+                ticket.UpdatedAtUtc = now;
+                hasChanges = true;
 
                 auditLogs.Add(CreateAuditLog(
                     ticket,
                     "ResolutionSlaBreached",
+                    "IsOverdue=false",
+                    "IsResolutionOverdue=true; IsOverdue=true",
                     now));
+            }
+            else if (ticket.ResolvedAtUtc == null &&
+                     ticket.Status != TicketStatus.Resolved &&
+                     !ticket.IsResolutionOverdue &&
+                     _slaCalculator.IsApproachingSla(
+                         ticket.CreatedAtUtc,
+                         ticket.ResolutionDueAtUtc,
+                         now))
+            {
+                approachingCount++;
             }
         }
 
         if (auditLogs.Count > 0)
         {
-            db.AuditLogs.AddRange(auditLogs);
+            _db.AuditLogs.AddRange(auditLogs);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        if (hasChanges)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
 
         _logger.LogInformation(
-            "SLA monitoring completed. {Count} new breaches detected.",
-            auditLogs.Count);
+            "SLA check completed. NewBreaches={Breaches}, ApproachingSla={Approaching}, EvaluatedTickets={Total}",
+            auditLogs.Count,
+            approachingCount,
+            tickets.Count);
+
+        return new SlaCheckSummary(tickets.Count, auditLogs.Count, approachingCount);
     }
 
     private static AuditLog CreateAuditLog(
         Ticket ticket,
         string action,
+        string oldValue,
+        string newValue,
         DateTime now)
     {
         return new AuditLog
@@ -127,8 +184,8 @@ public class SlaMonitoringService : BackgroundService
             Action = action,
             ActorId = null,
             ActorRole = "System",
-            OldValue = "Within SLA",
-            NewValue = action,
+            OldValue = oldValue,
+            NewValue = newValue,
             CreatedAtUtc = now
         };
     }

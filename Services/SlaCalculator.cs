@@ -24,4 +24,21 @@ public class SlaCalculator
             createdAtUtc.AddHours(resolutionHours)
         );
     }
+
+    public bool IsApproachingSla(
+        DateTime createdAtUtc,
+        DateTime dueAtUtc,
+        DateTime nowUtc,
+        double thresholdRatio = 0.75)
+    {
+        if (nowUtc >= dueAtUtc)
+            return false;
+
+        var totalWindow = dueAtUtc - createdAtUtc;
+        if (totalWindow <= TimeSpan.Zero)
+            return false;
+
+        var elapsed = nowUtc - createdAtUtc;
+        return elapsed.TotalSeconds / totalWindow.TotalSeconds >= thresholdRatio;
+    }
 }

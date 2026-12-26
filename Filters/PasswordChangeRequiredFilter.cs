@@ -8,20 +8,30 @@ namespace Wacloud.Filters;
 public sealed class PasswordChangeRequiredFilter : IAsyncActionFilter
 {
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly SignInManager<ApplicationUser> _signInManager;
 
     public PasswordChangeRequiredFilter(
-        UserManager<ApplicationUser> userManager)
+        UserManager<ApplicationUser> userManager,
+        SignInManager<ApplicationUser> signInManager)
     {
         _userManager = userManager;
+        _signInManager = signInManager;
     }
 
     public async Task OnActionExecutionAsync(
         ActionExecutingContext context,
         ActionExecutionDelegate next)
     {
+        // Do not apply MVC redirect filter to API endpoints or health checks.
+        if (context.HttpContext.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) ||
+            context.HttpContext.Request.Path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase))
+        {
+            await next();
+            return;
+        }
+
         var principal = context.HttpContext.User;
 
-        // Ignore users who are not signed in.
         if (principal.Identity?.IsAuthenticated != true)
         {
             await next();
@@ -31,14 +41,8 @@ public sealed class PasswordChangeRequiredFilter : IAsyncActionFilter
         var controller = context.RouteData.Values["controller"]?.ToString();
         var action = context.RouteData.Values["action"]?.ToString();
 
-        // Allow the actions needed to change password or sign out.
-        var allowedActions =
-            controller == "Account" &&
-            (action == "ChangePassword" ||
-             action == "Logout" ||
-             action == "AccessDenied");
-
-        if (allowedActions)
+        // Always allow users to sign out.
+        if (controller == "Account" && action == "Logout")
         {
             await next();
             return;
@@ -46,13 +50,20 @@ public sealed class PasswordChangeRequiredFilter : IAsyncActionFilter
 
         var user = await _userManager.GetUserAsync(principal);
 
-        if (user is not null && user.MustChangePassword)
+        // Reject deleted or inactive accounts.
+        if (user is null || !user.IsActive)
         {
-            context.Result = new RedirectToActionResult(
-                "ChangePassword",
-                "Account",
-                null);
+            await _signInManager.SignOutAsync();
+            context.Result = new RedirectToActionResult("Login", "Account", null);
+            return;
+        }
 
+        // Require initial password change before normal access.
+        if (user.MustChangePassword &&
+            !(controller == "Account" &&
+              (action == "ChangePassword" || action == "AccessDenied")))
+        {
+            context.Result = new RedirectToActionResult("ChangePassword", "Account", null);
             return;
         }
 

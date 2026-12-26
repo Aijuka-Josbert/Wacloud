@@ -326,6 +326,9 @@ namespace Wacloud.Migrations
                     b.Property<DateTime?>("FirstRespondedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("IsOverdue")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsResolutionOverdue")
                         .HasColumnType("bit");
 
@@ -371,6 +374,8 @@ namespace Wacloud.Migrations
                     b.HasIndex("AssignedAgentId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("IsOverdue");
 
                     b.HasIndex("Priority");
 

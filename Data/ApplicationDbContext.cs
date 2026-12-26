@@ -90,6 +90,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
 
             entity.HasIndex(t => t.Priority);
 
+            entity.HasIndex(t => t.IsOverdue);
+
             entity.HasIndex(t => t.AssignedAgentId);
 
             entity.HasIndex(t => new
@@ -181,5 +183,32 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
 
             entity.HasIndex(a => a.CreatedAtUtc);
         });
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        EnforceAuditLogImmutability();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        EnforceAuditLogImmutability();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void EnforceAuditLogImmutability()
+    {
+        var invalidAuditEntries = ChangeTracker.Entries<AuditLog>()
+            .Where(e => e.State is EntityState.Modified or EntityState.Deleted)
+            .ToList();
+
+        if (invalidAuditEntries.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Audit logs are immutable and cannot be modified or deleted.");
+        }
     }
 }

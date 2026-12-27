@@ -240,7 +240,22 @@ public class AdminController : Controller
             return View(model);
         }
 
-        await _userManager.AddToRoleAsync(user, model.Role);
+        var roleResult = await _userManager.AddToRoleAsync(user, model.Role);
+        if (!roleResult.Succeeded)
+        {
+            // Roll back user creation so no orphan user without the intended role persists.
+            await _userManager.DeleteAsync(user);
+
+            foreach (var error in roleResult.Errors)
+            {
+                ModelState.AddModelError(string.Empty, error.Description);
+            }
+
+            ModelState.AddModelError(
+                string.Empty,
+                "Role assignment failed. User creation was rolled back.");
+            return View(model);
+        }
 
         var adminId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         _auditService.StageAuditEntry(
@@ -278,6 +293,16 @@ public class AdminController : Controller
         if (user is null)
             return NotFound();
 
+        if (user.IsActive && await _userManager.IsInRoleAsync(user, UserRole.Admin.ToString()))
+        {
+            var admins = await _userManager.GetUsersInRoleAsync(UserRole.Admin.ToString());
+            if (admins.Count(a => a.IsActive) <= 1)
+            {
+                TempData["Error"] = "Cannot deactivate the last active administrator account.";
+                return RedirectToAction(nameof(Users));
+            }
+        }
+
         var oldState = user.IsActive;
         user.IsActive = !user.IsActive;
         var updateResult = await _userManager.UpdateAsync(user);
@@ -286,6 +311,12 @@ public class AdminController : Controller
         {
             TempData["Error"] = "Could not update account status.";
             return RedirectToAction(nameof(Users));
+        }
+
+        if (!user.IsActive)
+        {
+            // Rotate security stamp to invalidate existing cookies and JWTs immediately.
+            await _userManager.UpdateSecurityStampAsync(user);
         }
 
         _auditService.StageAuditEntry(
@@ -322,6 +353,16 @@ public class AdminController : Controller
         var user = await _userManager.FindByIdAsync(id);
         if (user is null)
             return NotFound();
+
+        if (user.IsActive && await _userManager.IsInRoleAsync(user, UserRole.Admin.ToString()))
+        {
+            var admins = await _userManager.GetUsersInRoleAsync(UserRole.Admin.ToString());
+            if (admins.Count(a => a.IsActive) <= 1)
+            {
+                TempData["Error"] = "Cannot delete the last active administrator account.";
+                return RedirectToAction(nameof(Users));
+            }
+        }
 
         var hasHistory =
             await _db.Tickets.AnyAsync(t => t.CustomerId == id || t.AssignedAgentId == id, cancellationToken) ||

@@ -1,9 +1,13 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
@@ -75,7 +79,101 @@ builder.Services
                 : new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
             ClockSkew = TimeSpan.FromSeconds(30)
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var userId = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (string.IsNullOrWhiteSpace(userId))
+                {
+                    context.Fail("Invalid token subject.");
+                    return;
+                }
+
+                var userManager = context.HttpContext.RequestServices
+                    .GetRequiredService<UserManager<ApplicationUser>>();
+
+                var user = await userManager.FindByIdAsync(userId);
+                if (user is null || !user.IsActive || await userManager.IsLockedOutAsync(user))
+                {
+                    context.Fail("User account is inactive, locked, or no longer exists.");
+                    return;
+                }
+
+                var tokenStamp = context.Principal?.FindFirstValue("security_stamp");
+                if (!string.IsNullOrEmpty(tokenStamp) &&
+                    !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
+                {
+                    context.Fail("Token has been revoked due to an account security change.");
+                }
+            }
+        };
     });
+
+// API Rate Limiting (fixed-window per user / IP)
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter =
+                Math.Ceiling(retryAfter.TotalSeconds).ToString();
+        }
+
+        context.HttpContext.Response.ContentType = "application/problem+json";
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = "Too Many Requests",
+            Detail = "API rate limit exceeded. Please wait before sending more requests.",
+            Instance = context.HttpContext.Request.Path
+        };
+        await context.HttpContext.Response.WriteAsync(
+            JsonSerializer.Serialize(problem),
+            cancellationToken);
+    };
+
+    options.AddPolicy("ApiPolicy", httpContext =>
+    {
+        var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var permitLimit = Math.Max(1, cfg.GetValue("RateLimiting:ApiPermitLimit", 100));
+        var windowSeconds = Math.Max(1, cfg.GetValue("RateLimiting:ApiWindowSeconds", 60));
+
+        var partitionKey =
+            httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ??
+            httpContext.Connection.RemoteIpAddress?.ToString() ??
+            "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromSeconds(windowSeconds),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+
+    options.AddPolicy("AuthPolicy", httpContext =>
+    {
+        var cfg = httpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var permitLimit = Math.Max(1, cfg.GetValue("RateLimiting:AuthPermitLimit", 10));
+        var windowSeconds = Math.Max(1, cfg.GetValue("RateLimiting:AuthWindowSeconds", 60));
+
+        var partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromSeconds(windowSeconds),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+    });
+});
 
 // Authentication cookie (API routes return 401/403 instead of HTML redirects)
 builder.Services.ConfigureApplicationCookie(options =>
@@ -247,6 +345,7 @@ if (app.Configuration.GetValue("HttpsRedirection:Enabled", true))
 app.UseRouting();
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapStaticAssets();

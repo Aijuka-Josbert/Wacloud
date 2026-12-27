@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Wacloud.Core.Entities;
 using Wacloud.Services;
 
@@ -34,10 +35,12 @@ public class AuthApiController : ApiControllerBase
     /// </summary>
     [HttpPost("token")]
     [AllowAnonymous]
+    [EnableRateLimiting("AuthPolicy")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> IssueToken([FromBody] LoginTokenRequest request)
     {
         var user = await _userManager.FindByEmailAsync(request.Email.Trim());
@@ -112,8 +115,10 @@ public class AuthApiController : ApiControllerBase
     /// </summary>
     [HttpGet("me")]
     [Authorize(AuthenticationSchemes = $"{JwtBearerDefaults.AuthenticationScheme},Identity.Application")]
+    [EnableRateLimiting("ApiPolicy")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public IActionResult Me()
     {
         return Ok(new

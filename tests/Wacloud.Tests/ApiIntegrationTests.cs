@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Wacloud.Tests;
@@ -295,5 +297,82 @@ public class ApiIntegrationTests : IClassFixture<CustomWebApplicationFactory>
         var auditJson = await auditResp.Content.ReadAsStringAsync();
         Assert.Contains("TicketAssigned", auditJson);
         Assert.Contains("PriorityEscalated", auditJson);
+    }
+
+    [Fact]
+    public async Task ExistingJwt_IsImmediatelyRejectedWhenAccountIsDeactivated()
+    {
+        // Use a dedicated factory instance so deactivation does not affect other tests
+        await using var isolatedFactory = new CustomWebApplicationFactory();
+        using var client = isolatedFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var loginResp = await client.PostAsJsonAsync("/api/auth/token", new
+        {
+            email = "customer3@wacloud.local",
+            password = "WacloudCustomer3@2026"
+        });
+        loginResp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await loginResp.Content.ReadAsStringAsync());
+        var token = doc.RootElement.GetProperty("accessToken").GetString()!;
+
+        // 1. Token works while active
+        var reqBefore = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
+        reqBefore.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var beforeResp = await client.SendAsync(reqBefore);
+        Assert.Equal(HttpStatusCode.OK, beforeResp.StatusCode);
+
+        // 2. Deactivate user + rotate security stamp in DB
+        using (var scope = isolatedFactory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider
+                .GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<Wacloud.Core.Entities.ApplicationUser>>();
+            var user = await userManager.FindByEmailAsync("customer3@wacloud.local");
+            Assert.NotNull(user);
+            user!.IsActive = false;
+            await userManager.UpdateAsync(user);
+            await userManager.UpdateSecurityStampAsync(user);
+        }
+
+        // 3. Previously valid JWT is immediately rejected with 401 Unauthorized
+        var reqAfter = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
+        reqAfter.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var afterResp = await client.SendAsync(reqAfter);
+        Assert.Equal(HttpStatusCode.Unauthorized, afterResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApiRateLimiter_Returns429TooManyRequestsWhenLimitExceeded()
+    {
+        await using var limitedFactory = new CustomWebApplicationFactory()
+            .WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((_, cfg) =>
+                {
+                    cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["RateLimiting:AuthPermitLimit"] = "2",
+                        ["RateLimiting:AuthWindowSeconds"] = "60",
+                        ["RateLimiting:ApiPermitLimit"] = "2",
+                        ["RateLimiting:ApiWindowSeconds"] = "60"
+                    });
+                });
+            });
+
+        using var client = limitedFactory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        // 2 auth requests succeed, 3rd hits 429 Too Many Requests
+        var r1 = await client.PostAsJsonAsync("/api/auth/token", new { email = "admin@wacloud.local", password = "WacloudAdmin@2026" });
+        var r2 = await client.PostAsJsonAsync("/api/auth/token", new { email = "admin@wacloud.local", password = "WacloudAdmin@2026" });
+        var r3 = await client.PostAsJsonAsync("/api/auth/token", new { email = "admin@wacloud.local", password = "WacloudAdmin@2026" });
+
+        Assert.Equal(HttpStatusCode.OK, r1.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, r2.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, r3.StatusCode);
     }
 }

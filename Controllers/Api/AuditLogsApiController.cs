@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Wacloud.Core.Interfaces;
 using Wacloud.Core.Models;
 
@@ -11,6 +12,7 @@ namespace Wacloud.Controllers.Api;
 /// </summary>
 [Route("api/audit-logs")]
 [Produces("application/json")]
+[EnableRateLimiting("ApiPolicy")]
 [Authorize(AuthenticationSchemes = $"{JwtBearerDefaults.AuthenticationScheme},Identity.Application", Policy = "AdminOnly")]
 public class AuditLogsApiController : ApiControllerBase
 {

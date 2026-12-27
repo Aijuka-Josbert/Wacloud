@@ -86,8 +86,11 @@ public class SlaCheckProcessor : ISlaCheckProcessor
     {
         var now = DateTime.UtcNow;
 
-       var tickets = await _db.Tickets
-    .ToListAsync(cancellationToken);
+        // Evaluate all tickets that have not yet recorded both SLA breaches,
+        // including tickets that were responded to or resolved late before this sweep.
+        var tickets = await _db.Tickets
+            .Where(t => !t.IsResponseOverdue || !t.IsResolutionOverdue)
+            .ToListAsync(cancellationToken);
 
         var auditLogs = new List<AuditLog>();
         var approachingCount = 0;
@@ -95,66 +98,86 @@ public class SlaCheckProcessor : ISlaCheckProcessor
 
         foreach (var ticket in tickets)
         {
-            // A response can breach SLA even if an agent eventually responds.
-            var responseBreachTime = ticket.FirstRespondedAtUtc ?? now;
-
-            if (!ticket.IsResponseOverdue &&
-                (ticket.FirstRespondedAtUtc.HasValue
-                    ? responseBreachTime > ticket.ResponseDueAtUtc
-                    : now >= ticket.ResponseDueAtUtc))
+            // 1. Response SLA check (handles both still-unresponded AND late first response)
+            if (!ticket.IsResponseOverdue)
             {
-                ticket.IsResponseOverdue = true;
-                ticket.IsOverdue = true;
-                ticket.UpdatedAtUtc = now;
-                hasChanges = true;
+                var respondedLate =
+                    ticket.FirstRespondedAtUtc.HasValue &&
+                    ticket.FirstRespondedAtUtc.Value > ticket.ResponseDueAtUtc;
 
-                auditLogs.Add(CreateAuditLog(
-                    ticket,
-                    "ResponseSlaBreached",
-                    "IsResponseOverdue=false",
-                    $"IsResponseOverdue=true; FirstRespondedAtUtc={ticket.FirstRespondedAtUtc?.ToString("O") ?? "NotResponded"}",
-                    now));
+                var unrespondedOverdue =
+                    !ticket.FirstRespondedAtUtc.HasValue &&
+                    ticket.Status != TicketStatus.Closed &&
+                    now >= ticket.ResponseDueAtUtc;
+
+                if (respondedLate || unrespondedOverdue)
+                {
+                    ticket.IsResponseOverdue = true;
+                    ticket.IsOverdue = true;
+                    ticket.UpdatedAtUtc = now;
+                    hasChanges = true;
+
+                    var detail = respondedLate
+                        ? $"IsResponseOverdue=true; IsOverdue=true (Responded late at {ticket.FirstRespondedAtUtc:yyyy-MM-dd HH:mm} UTC, due {ticket.ResponseDueAtUtc:yyyy-MM-dd HH:mm} UTC)"
+                        : "IsResponseOverdue=true; IsOverdue=true";
+
+                    auditLogs.Add(CreateAuditLog(
+                        ticket,
+                        "ResponseSlaBreached",
+                        "IsResponseOverdue=false",
+                        detail,
+                        now));
+                }
+                else if (!ticket.FirstRespondedAtUtc.HasValue &&
+                         ticket.Status != TicketStatus.Closed &&
+                         _slaCalculator.IsApproachingSla(
+                             ticket.CreatedAtUtc,
+                             ticket.ResponseDueAtUtc,
+                             now))
+                {
+                    approachingCount++;
+                }
             }
-            else if (!ticket.FirstRespondedAtUtc.HasValue &&
-                     !ticket.IsResponseOverdue &&
-                     _slaCalculator.IsApproachingSla(
-                         ticket.CreatedAtUtc,
-                         ticket.ResponseDueAtUtc,
-                         now))
-            {
-                approachingCount++;
-            }
 
-            // A resolution can also breach SLA even if the ticket was eventually resolved.
-            var resolutionBreachTime = ticket.ResolvedAtUtc ?? now;
-
-            if (!ticket.IsResolutionOverdue &&
-                (ticket.ResolvedAtUtc.HasValue
-                    ? resolutionBreachTime > ticket.ResolutionDueAtUtc
-                    : ticket.Status != TicketStatus.Resolved &&
-                      now >= ticket.ResolutionDueAtUtc))
+            // 2. Resolution SLA check (handles both still-unresolved AND late resolution)
+            if (!ticket.IsResolutionOverdue)
             {
-                ticket.IsResolutionOverdue = true;
-                ticket.IsOverdue = true;
-                ticket.UpdatedAtUtc = now;
-                hasChanges = true;
+                var resolvedLate =
+                    ticket.ResolvedAtUtc.HasValue &&
+                    ticket.ResolvedAtUtc.Value > ticket.ResolutionDueAtUtc;
 
-                auditLogs.Add(CreateAuditLog(
-                    ticket,
-                    "ResolutionSlaBreached",
-                    "IsResolutionOverdue=false",
-                    $"IsResolutionOverdue=true; ResolvedAtUtc={ticket.ResolvedAtUtc?.ToString("O") ?? "NotResolved"}",
-                    now));
-            }
-            else if (!ticket.ResolvedAtUtc.HasValue &&
-                     ticket.Status != TicketStatus.Resolved &&
-                     !ticket.IsResolutionOverdue &&
-                     _slaCalculator.IsApproachingSla(
-                         ticket.CreatedAtUtc,
-                         ticket.ResolutionDueAtUtc,
-                         now))
-            {
-                approachingCount++;
+                var unresolvedOverdue =
+                    !ticket.ResolvedAtUtc.HasValue &&
+                    ticket.Status is not (TicketStatus.Resolved or TicketStatus.Closed) &&
+                    now >= ticket.ResolutionDueAtUtc;
+
+                if (resolvedLate || unresolvedOverdue)
+                {
+                    ticket.IsResolutionOverdue = true;
+                    ticket.IsOverdue = true;
+                    ticket.UpdatedAtUtc = now;
+                    hasChanges = true;
+
+                    var detail = resolvedLate
+                        ? $"IsResolutionOverdue=true; IsOverdue=true (Resolved late at {ticket.ResolvedAtUtc:yyyy-MM-dd HH:mm} UTC, due {ticket.ResolutionDueAtUtc:yyyy-MM-dd HH:mm} UTC)"
+                        : "IsResolutionOverdue=true; IsOverdue=true";
+
+                    auditLogs.Add(CreateAuditLog(
+                        ticket,
+                        "ResolutionSlaBreached",
+                        "IsResolutionOverdue=false",
+                        detail,
+                        now));
+                }
+                else if (!ticket.ResolvedAtUtc.HasValue &&
+                         ticket.Status is not (TicketStatus.Resolved or TicketStatus.Closed) &&
+                         _slaCalculator.IsApproachingSla(
+                             ticket.CreatedAtUtc,
+                             ticket.ResolutionDueAtUtc,
+                             now))
+                {
+                    approachingCount++;
+                }
             }
         }
 

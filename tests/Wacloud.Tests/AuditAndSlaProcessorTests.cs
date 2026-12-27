@@ -246,4 +246,18 @@ public async Task SlaCheckProcessor_DetectsLateResponseOnClosedTicket()
     Assert.Equal("ResponseSlaBreached", audit.Action);
     Assert.Equal("System", audit.ActorRole);
 }
+
+    [Fact]
+    public async Task TicketNumberGenerator_GeneratesValidNumbersUnderConcurrentCalls()
+    {
+        var dbName = nameof(TicketNumberGenerator_GeneratesValidNumbersUnderConcurrentCalls);
+        await using var db = CreateInMemoryDb(dbName);
+        var generator = new TicketNumberGenerator(db);
+
+        var tasks = Enumerable.Range(0, 10)
+            .Select(_ => generator.GenerateAsync());
+
+        var results = await Task.WhenAll(tasks);
+        Assert.All(results, r => Assert.StartsWith($"WAC-{DateTime.UtcNow.Year}-", r));
+    }
 }

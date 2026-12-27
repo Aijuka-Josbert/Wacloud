@@ -26,6 +26,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     {
         base.OnModelCreating(builder);
 
+        // Atomic SQL Server sequence for concurrency-safe ticket numbers
+        builder.HasSequence<int>("TicketNumberSequence", schema: "dbo")
+            .StartsAt(100)
+            .IncrementsBy(1);
+
         // APPLICATION USER
         builder.Entity<ApplicationUser>(entity =>
         {

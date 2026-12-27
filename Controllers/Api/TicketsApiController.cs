@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Wacloud.Core.Enums;
 using Wacloud.Core.Interfaces;
 using Wacloud.Core.Models;
@@ -10,6 +11,7 @@ namespace Wacloud.Controllers.Api;
 
 [Route("api/tickets")]
 [Produces("application/json")]
+[EnableRateLimiting("ApiPolicy")]
 [Authorize(AuthenticationSchemes = $"{JwtBearerDefaults.AuthenticationScheme},Identity.Application")]
 public class TicketsApiController : ApiControllerBase
 {
